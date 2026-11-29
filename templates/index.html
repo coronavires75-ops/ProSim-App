@@ -626,6 +626,7 @@ function addComponentFromLib(item) {
     kp: item.kp || 3.5, ki: item.ki || 25.0, kd: item.kd || 0.08,
     load: item.load || 0, closed: item.closed !== undefined ? item.closed : true, code: item.code || ''
   };
+  for (const k in item) if (!(k in comp) && !['id', 'cat', 'sub', 'subcat', 'name', 'desc', 'x', 'y', 'rot'].includes(k)) comp[k] = item[k];   // احتفظ بكل خصائص القطعة (vf, model, Is, ...)
   components.push(comp);
   selectComponent(comp);
   setTool('select');
@@ -1199,7 +1200,7 @@ function loadDemo(name) {
       { from: { compId: 1, pinIdx: 0 }, to: { compId: 2, pinIdx: 0 } },
       { from: { compId: 2, pinIdx: 1 }, to: { compId: 3, pinIdx: 2 } },
       { from: { compId: 3, pinIdx: 1 }, to: { compId: 5, pinIdx: 0 } },
-      { from: { compId: 1, pinIdx: 0 }, to: { compId: 4, pinIdx: 0 } },
+      { from: { compId: 4, pinIdx: 0 }, to: { compId: 5, pinIdx: 0 } },   // مرجع نبضة البوابة = MT1 (الأرضي)
       { from: { compId: 4, pinIdx: 1 }, to: { compId: 3, pinIdx: 0 } },
       { from: { compId: 1, pinIdx: 1 }, to: { compId: 5, pinIdx: 0 } }
     ];
@@ -1338,6 +1339,7 @@ setInterval(ensureAllPresetsLoaded, 1000);
 <script src="/static/symbols.js?v=91"></script>
 <script src="/static/scope.js?v=91"></script>
 <script src="/static/instruments.js?v=91"></script>
+<script src="/static/editor.js?v=92"></script>
 <script src="/static/presets_all.js?v=90"></script>
 <script src="/static/lecture_circuits.js?v=90"></script>
 <script>

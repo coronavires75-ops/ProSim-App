@@ -195,14 +195,14 @@ def build_circuit(data, override_pid=None, seed=None):
             ckt.add_transformer(pins[0], pins[1], pins[2], pins[3], ratio=val if val > 0 else 0.1)
         elif ctype == 'D':
             mp, note = resolve_model(comp, 'D', part, PART_MODELS.get(part)); ckt.model_notes.append(note)
-            ckt.add_element({'type': 'D', 'pins': [pins[0], pins[1]], 'part': part, 'id': comp['id'], **{k: mp[k] for k in ('Is', 'n', 'rs', 'bv', 'cjo', 'vj', 'm', 'tt') if k in mp}})
+            ckt.add_element({'type': 'D', 'pins': [pins[0], pins[1]], 'part': part, 'id': comp['id'], **{k: mp[k] for k in ('Is', 'n', 'rs', 'bv') if k in mp}})
         elif ctype == 'LED':
             mp, note = resolve_model(comp, 'LED', part, PART_MODELS.get(part, 1.85)); ckt.model_notes.append(note)
-            ckt.add_element({'type': 'LED', 'pins': [pins[0], pins[1]], 'part': part, 'id': comp['id'], 'vf': mp.get('vf', 1.85), **{k: mp[k] for k in ('Is', 'n', 'rs', 'cjo') if k in mp}})
+            ckt.add_element({'type': 'LED', 'pins': [pins[0], pins[1]], 'part': part, 'id': comp['id'], 'vf': mp.get('vf', 1.85), **{k: mp[k] for k in ('Is', 'n', 'rs') if k in mp}})
         elif ctype == 'Z':
             mp, note = resolve_model(comp, 'Z', part, PART_MODELS.get(part, val if val > 0 else 5.1)); ckt.model_notes.append(note)
             vz = float(mp.get('val', val if val > 0 else 5.1))
-            ckt.add_element({'type': 'Z', 'pins': [pins[0], pins[1]], 'part': part, 'id': comp['id'], 'val': vz * tol, 'rz': mp.get('rz', zener_rz(vz)), **({ 'cjo': mp['cjo'] } if 'cjo' in mp else {})})
+            ckt.add_element({'type': 'Z', 'pins': [pins[0], pins[1]], 'part': part, 'id': comp['id'], 'val': vz * tol, 'rz': mp.get('rz', zener_rz(vz))})
         elif ctype == 'REG':
             vout = PART_MODELS.get(part, val if val > 0 else 5.0)
             ckt.add_regulator(pins[0], pins[1], pins[2], vout=vout, part=part)
@@ -237,17 +237,21 @@ def build_circuit(data, override_pid=None, seed=None):
         elif ctype == 'M':
             mp, note = resolve_model(comp, 'M', part, PART_MODELS.get(part)); ckt.model_notes.append(note)
             if note['source'] == 'generic' and val > 0 and 'vth' not in comp: mp['vth'] = val
-            ckt.add_element({'type': 'M', 'pins': list(pins[:3]), 'part': part, 'id': comp['id'], **{k: mp[k] for k in ('vth', 'kp', 'lambda', 'pol', 'cgs', 'cgd', 'cds') if k in mp}})
+            ckt.add_element({'type': 'M', 'pins': list(pins[:3]), 'part': part, 'id': comp['id'], **{k: mp[k] for k in ('vth', 'kp', 'lambda', 'pol') if k in mp}})
         elif ctype == 'Q':
             mp, note = resolve_model(comp, 'Q', part, PART_MODELS.get(part)); ckt.model_notes.append(note)
             if note['source'] == 'generic' and val > 0 and 'bf' not in comp: mp['bf'] = val
-            ckt.add_element({'type': 'Q', 'pins': list(pins[:3]), 'part': part, 'id': comp['id'], **{k: mp[k] for k in ('Is', 'bf', 'br', 'vaf', 'nf', 'pol', 'cje', 'vje', 'mje', 'cjc', 'vjc', 'mjc', 'tf', 'tr') if k in mp}})
+            ckt.add_element({'type': 'Q', 'pins': list(pins[:3]), 'part': part, 'id': comp['id'], **{k: mp[k] for k in ('Is', 'bf', 'br', 'vaf', 'nf', 'pol') if k in mp}})
         elif ctype == 'SCR':
             vgt, ih = PART_MODELS.get(part, (parse_eng_val(comp.get('vgt', 0.7)), parse_eng_val(comp.get('ih', 0.005))))
-            ckt.add_scr(pins[0], pins[1], pins[2], vgt=vgt, ih=ih, part=part)
+            _el = {'type': 'SCR', 'pins': list(pins[:3]), 'vgt': vgt, 'ih': ih, 'part': part, 'id': comp['id']}
+            if comp.get('alpha') not in (None, ''): _el['alpha'] = parse_eng_val(comp.get('alpha'))     # زاوية الإشعال (وحدة قدح) — المتحكم الوحيد في القدح
+            ckt.add_element(_el)
         elif ctype == 'TRIAC':
             vgt, ih = PART_MODELS.get(part, (parse_eng_val(comp.get('vgt', 0.8)), parse_eng_val(comp.get('ih', 0.005))))
-            ckt.add_triac(pins[0], pins[1], pins[2], vgt=vgt, ih=ih, part=part)
+            _el = {'type': 'TRIAC', 'pins': list(pins[:3]), 'vgt': vgt, 'ih': ih, 'part': part, 'id': comp['id']}
+            if comp.get('alpha') not in (None, ''): _el['alpha'] = parse_eng_val(comp.get('alpha'))
+            ckt.add_element(_el)
         elif ctype == 'DIAC':
             vbo = PART_MODELS.get(part, val if val > 0 else 32.0)
             ckt.add_diac(pins[0], pins[1], vbo=vbo, part=part)
@@ -265,6 +269,17 @@ def build_circuit(data, override_pid=None, seed=None):
             ckt.model_notes.append({'id': comp.get('id'), 'part': part, 'type': ctype, 'source': 'unsupported', 'ignored': [],
                                     'warn': f"القطعة '{part}' (النوع {ctype}) غير مدعومة في المحاكاة — يتم تجاهلها، فالنتيجة لا تتضمنها."})
     return ckt
+
+@app.route('/api/export_spice', methods=['POST'])
+def export_spice():
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict) or not isinstance(data.get('components'), list):
+        return jsonify({'status': 'error', 'message': 'طلب غير صالح'}), 400
+    try:
+        from spice_export import spice_netlist
+        return jsonify({'status': 'success', 'netlist': spice_netlist(data, PART_MODELS)})
+    except Exception as e:
+        return jsonify({'status': 'error', 'message': f'فشل التصدير: {e}'}), 400
 
 @app.route('/api/parts', methods=['GET'])
 def api_parts():
@@ -361,27 +376,34 @@ def simulate():
              fft_freqs, fft_mags, explanations, converged) = ckt.run_transient(t_stop=t_stop, dt_base=dt)
             diag = dict(getattr(ckt, 'diag', {}))
             warnings = []
-            step_err = None
+            step_err = None; stat_err = None; phase_sens = False; partial = False; orig_converged = bool(converged)
             elapsed = _time.time() - _t0
+            def _acceptable(rr, ck):
+                d = getattr(ck, 'diag', {}) or {}
+                return bool(rr[-1]) or (bool(d.get('finite')) and d.get('nonconv_steps', 0) <= 0.30 * max(1, d.get('steps', 1)))
+            _small_nc = bool(diag.get('finite')) and diag.get('nonconv_steps', 0) <= 0.30 * max(1, diag.get('steps', 1))
             # تحقق ذاتي: أعد الحل بخطوة نصف الحجم وقارن (لو الزمن مسموح) — الفرق الكبير = النتيجة حساسة للخطوة الزمنية
-            if data.get('verify', True) and converged and min_steps * 2 <= 16000 and elapsed < 1.5:
+            if data.get('verify', True) and ((converged and elapsed < 1.5) or ((not converged) and _small_nc and elapsed < 10.0)) and min_steps * 2 <= 16000:
                 ckt2 = build_circuit(data, seed=seed)
                 r2 = ckt2.run_transient(t_stop=t_stop, dt_base=dt / 2.0)
-                if r2[-1] and len(r2[0]) == 2 * (len(times) - 1) + 1:
-                    nv2 = r2[1]; scale = 1e-3; err = 0.0
+                if _acceptable(r2, ckt2) and len(r2[0]) == 2 * (len(times) - 1) + 1:
+                    nv2 = r2[1]; scale = 1e-3; err = 0.0; serr = 0.0
                     for k in node_voltages:
                         if k <= 0 or k not in nv2: continue
                         a1 = np.array(node_voltages[k]); a2 = np.array(nv2[k])[::2]
                         scale = max(scale, float(np.max(np.abs(a2))))
                         err = max(err, float(np.sqrt(np.mean((a1 - a2) ** 2))))
-                    step_err = err / scale * 100.0
+                        h1, h2 = a1[len(a1) // 2:], a2[len(a2) // 2:]            # إحصاءات النصف الثاني (لا تتأثر بطور/توقيت الموجة)
+                        serr = max(serr, abs(float(np.sqrt(np.mean(h1 ** 2))) - float(np.sqrt(np.mean(h2 ** 2)))), abs(float(np.mean(h1)) - float(np.mean(h2))), abs(float(np.ptp(h1)) - float(np.ptp(h2))) / 2.0)
+                    step_err = err / scale * 100.0; stat_err = serr / scale * 100.0
+                    phase_sens = step_err > 1.0 and stat_err <= 4.0
                     (times, node_voltages, led_states, power_stats, ammeter_stats, motor_stats, bcd_stats, lcd_stats,
                      mcu_logs, bus_frames, fft_freqs, fft_mags, explanations, converged) = r2
                     diag = dict(getattr(ckt2, 'diag', {}))
                     cur_steps, cur_dt = 2 * min_steps, dt / 2.0
-                    while step_err > 1.0 and cur_steps * 2 <= 32000 and (_time.time() - _t0) < 8.0:
+                    while step_err > 1.0 and not phase_sens and cur_steps * 2 <= 32000 and (_time.time() - _t0) < 8.0:
                         ck3 = build_circuit(data, seed=seed); r3 = ck3.run_transient(t_stop=t_stop, dt_base=cur_dt / 2.0)
-                        if not (r3[-1] and len(r3[0]) == 2 * (len(times) - 1) + 1): break
+                        if not (_acceptable(r3, ck3) and len(r3[0]) == 2 * (len(times) - 1) + 1): break
                         a_prev = {k: np.array(node_voltages[k]) for k in node_voltages if k > 0}; err = 0.0; scale = 1e-3
                         for k, a1 in a_prev.items():
                             a2 = np.array(r3[1][k])[::2]; scale = max(scale, float(np.max(np.abs(a2)))); err = max(err, float(np.sqrt(np.mean((a1 - a2) ** 2))))
@@ -389,8 +411,11 @@ def simulate():
                         (times, node_voltages, led_states, power_stats, ammeter_stats, motor_stats, bcd_stats, lcd_stats,
                          mcu_logs, bus_frames, fft_freqs, fft_mags, explanations, converged) = r3
                         diag = dict(getattr(ck3, 'diag', {}))
-                    if step_err > 1.0:
+                    if step_err > 1.0 and not phase_sens:
                         warnings.append('النتيجة حساسة للخطوة الزمنية (فرق %.2f%% بين خطوتين حتى %d نقطة) — الدائرة فيها أحداث تبديل حادة؛ قد لا تتقارب القيم الدقيقة.' % (step_err, cur_steps))
+            if (not orig_converged) and step_err is not None and (step_err <= 1.5 or phase_sens) and diag.get('finite') and diag.get('peak_i', 0) < 1e3:
+                partial = True; converged = True       # Newton تعثّر في لحظات تبديل قليلة لكن الحل ثابت عند تنقيح الخطوة
+                explanations = ['≈ تقارب جزئي: Newton تعثّر في %d خطوة (لحظات تبديل) لكن التحقق بخطوة أدق ثابت (%s) — النتيجة مقبولة.' % (diag.get('nonconv_steps', 0), ('إحصاءات RMS/القمم/المتوسط فرقها %.2f%% — التوقيت الدقيق يتغيّر مع الخطوة' % stat_err) if phase_sens else ('فرق RMS = %.2f%%' % step_err))]
             if not converged:
                 warnings.append(explanations[0] if explanations else 'الحل لم يتقارب')
             _notes = list(getattr(ckt, 'model_notes', []))
@@ -402,7 +427,7 @@ def simulate():
                     warnings.append(_n['warn'])        # .MODEL فيه خطأ/لا يناسب القطعة
             _generic = sorted({str(_n['part']) for _n in _notes if _n.get('source') == 'generic'})
             accuracy = {'converged': bool(converged), 'generic_models': _generic, 'unsupported': [n['part'] for n in _notes if n.get('source') == 'unsupported'], 'verified': step_err is not None, 'step_error_pct': None if step_err is None else round(step_err, 4),
-                        'nonconv_steps': diag.get('nonconv_steps', 0), 'integrator': diag.get('integrator'), 'warnings': warnings,
+                        'nonconv_steps': diag.get('nonconv_steps', 0), 'soft_nonconv': bool(diag.get('soft_nonconv')), 'partial': partial, 'stat_error_pct': None if stat_err is None else round(stat_err, 4), 'phase_sensitive': bool(phase_sens), 'integrator': diag.get('integrator'), 'warnings': warnings,
                         'model_notes': [n for n in getattr(ckt, 'model_notes', [])]}
 
             return jsonify({

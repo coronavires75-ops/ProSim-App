@@ -31,49 +31,9 @@ jobs:
         with:
           distribution: 'temurin'
           java-version: '17'
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.11'
-      - name: Build Self-Contained Offline Android APK (Embedded Python + Signed)
-        env:
-          VER_CODE: ${{ github.run_number }}
+      - name: Build Android APK with Custom Icon
         run: |
           mkdir -p android_app/app/src/main/java/org/prosim/isis
-          mkdir -p android_app/app/src/main/python
-          cp -r app.py solver.py models.py parts_db.py run_local.py templates static manifest.webmanifest service-worker.js android_app/app/src/main/python/
-
-          if [ ! -f prosim_release.jks ]; then
-            keytool -genkeypair -noprompt -keystore prosim_release.jks -alias prosim_key -keyalg RSA -keysize 2048 -validity 10000 -storepass prosim123456 -keypass prosim123456 -dname "CN=ProSim, OU=Electronics, O=ProSim, L=Cairo, S=Cairo, C=EG"
-            git config user.name "github-actions[bot]"
-            git config user.email "github-actions[bot]@users.noreply.github.com"
-            git add prosim_release.jks
-            git commit -m "chore: persist permanent Android release keystore"
-            git push
-          fi
-          cp prosim_release.jks android_app/prosim_release.jks
-
-          cat << 'INNER' > android_app/app/src/main/python/android_server.py
-          import threading, time, socket
-          from app import app
-
-          _port = None
-
-          def start():
-              global _port
-              if _port is not None:
-                  return _port
-              with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
-                  s.bind(('127.0.0.1', 0))
-                  _port = s.getsockname()[1]
-              t = threading.Thread(
-                  target=lambda: app.run(host='127.0.0.1', port=_port, debug=False, use_reloader=False, threaded=True),
-                  daemon=True
-              )
-              t.start()
-              time.sleep(0.8)
-              return _port
-          INNER
-
           for d in mdpi hdpi xhdpi xxhdpi xxxhdpi; do
             mkdir -p android_app/app/src/main/res/mipmap-$d
             cp static/app_icon.png android_app/app/src/main/res/mipmap-$d/ic_launcher.png
@@ -81,77 +41,38 @@ jobs:
           done
 
           cat << 'INNER' > android_app/settings.gradle
-          pluginManagement {
-              repositories {
-                  google()
-                  mavenCentral()
-                  gradlePluginPortal()
-                  maven { url "https://chaquo.com/maven" }
-              }
-          }
-          dependencyResolutionManagement {
-              repositoriesMode.set(RepositoriesMode.PREFER_SETTINGS)
-              repositories {
-                  google()
-                  mavenCentral()
-                  maven { url "https://chaquo.com/maven" }
-              }
-          }
           rootProject.name = "ProSimUltimate"
           include ':app'
           INNER
 
           cat << 'INNER' > android_app/build.gradle
-          plugins {
-              id 'com.android.application' version '8.2.2' apply false
-              id 'com.chaquo.python' version '15.0.1' apply false
+          buildscript {
+              repositories { google(); mavenCentral() }
+              dependencies { classpath 'com.android.tools.build:gradle:8.2.2' }
+          }
+          allprojects {
+              repositories { google(); mavenCentral() }
           }
           INNER
 
           cat << 'INNER' > android_app/app/build.gradle
-          plugins {
-              id 'com.android.application'
-              id 'com.chaquo.python'
-          }
+          apply plugin: 'com.android.application'
           android {
               namespace 'org.prosim.isis'
               compileSdk 34
               defaultConfig {
-                  applicationId = "org.prosim.isis"
-                  minSdk = 21
-                  targetSdk = 34
-                  versionCode = (System.getenv("VER_CODE") ?: "1").toInteger() + 10
-                  versionName = "2." + (System.getenv("VER_CODE") ?: "1")
-                  ndk {
-                      abiFilters.addAll(["arm64-v8a", "armeabi-v7a"])
-                  }
-              }
-              signingConfigs {
-                  release {
-                      storeFile file("../prosim_release.jks")
-                      storePassword "prosim123456"
-                      keyAlias "prosim_key"
-                      keyPassword "prosim123456"
-                  }
+                  applicationId "org.prosim.isis"
+                  minSdk 21
+                  targetSdk 34
+                  versionCode 3
+                  versionName "1.2"
               }
               buildTypes {
-                  release {
-                      minifyEnabled false
-                      signingConfig signingConfigs.release
-                  }
+                  release { minifyEnabled false }
               }
               compileOptions {
                   sourceCompatibility JavaVersion.VERSION_17
                   targetCompatibility JavaVersion.VERSION_17
-              }
-          }
-          chaquopy {
-              defaultConfig {
-                  version "3.8"
-                  pip {
-                        install "flask"
-                        install "numpy"
-                    }
               }
           }
           dependencies {}
@@ -167,7 +88,7 @@ jobs:
                   android:roundIcon="@mipmap/ic_launcher_round"
                   android:usesCleartextTraffic="true"
                   android:theme="@android:style/Theme.NoTitleBar.Fullscreen">
-                  <activity android:name=".MainActivity" android:exported="true" android:configChanges="orientation|screenSize|keyboardHidden">
+                  <activity android:name=".MainActivity" android:exported="true" android:configChanges="orientation|screenSize">
                       <intent-filter>
                           <action android:name="android.intent.action.MAIN" />
                           <category android:name="android.intent.category.LAUNCHER" />
@@ -180,76 +101,42 @@ jobs:
           cat << 'INNER' > android_app/app/src/main/java/org/prosim/isis/MainActivity.java
           package org.prosim.isis;
           import android.app.Activity;
-          import android.graphics.Color;
           import android.os.Bundle;
-          import android.view.Gravity;
           import android.webkit.WebSettings;
           import android.webkit.WebView;
           import android.webkit.WebViewClient;
-          import android.widget.FrameLayout;
-          import android.widget.TextView;
-          import com.chaquo.python.PyObject;
-          import com.chaquo.python.Python;
-          import com.chaquo.python.android.AndroidPlatform;
 
           public class MainActivity extends Activity {
               private WebView webView;
               @Override
               protected void onCreate(Bundle savedInstanceState) {
                   super.onCreate(savedInstanceState);
-                  FrameLayout root = new FrameLayout(this);
-                  root.setBackgroundColor(Color.parseColor("#0f172a"));
-
-                  TextView loading = new TextView(this);
-                  loading.setText("Starting ProSim SPICE Engine...");
-                  loading.setTextColor(Color.WHITE);
-                  loading.setTextSize(18f);
-                  loading.setGravity(Gravity.CENTER);
-                  root.addView(loading);
-                  setContentView(root);
-
-                  new Thread(() -> {
-                      if (!Python.isStarted()) {
-                          Python.start(new AndroidPlatform(this));
-                      }
-                      Python py = Python.getInstance();
-                      PyObject srv = py.getModule("android_server");
-                      int port = srv.callAttr("start").toInt();
-                      String url = "http://127.0.0.1:" + port;
-
-                      runOnUiThread(() -> {
-                          webView = new WebView(this);
-                          WebSettings settings = webView.getSettings();
-                          settings.setJavaScriptEnabled(true);
-                          settings.setDomStorageEnabled(true);
-                          settings.setAllowFileAccess(true);
-                          webView.setWebViewClient(new WebViewClient());
-                          root.removeAllViews();
-                          root.addView(webView);
-                          webView.loadUrl(url);
-                      });
-                  }).start();
+                  webView = new WebView(this);
+                  WebSettings settings = webView.getSettings();
+                  settings.setJavaScriptEnabled(true);
+                  settings.setDomStorageEnabled(true);
+                  settings.setAllowFileAccess(true);
+                  webView.setWebViewClient(new WebViewClient());
+                  webView.loadUrl("http://127.0.0.1:5000");
+                  setContentView(webView);
               }
               @Override
               public void onBackPressed() {
-                  if (webView != null && webView.canGoBack()) webView.goBack();
+                  if (webView.canGoBack()) webView.goBack();
                   else super.onBackPressed();
               }
           }
           INNER
 
-          # تحميل Gradle 8.5 الرسمي مباشرة وتثبيت الـ Wrapper به
-          wget -q https://services.gradle.org/distributions/gradle-8.5-bin.zip -O /tmp/gradle-8.5.zip
-          unzip -q /tmp/gradle-8.5.zip -d /tmp/
           cd android_app
-          /tmp/gradle-8.5/bin/gradle wrapper --gradle-version 8.5
-          ./gradlew assembleRelease --no-daemon --stacktrace
+          gradle wrapper --gradle-version 8.5
+          ./gradlew assembleDebug
 
-      - name: Upload Signed Offline Android APK
+      - name: Upload Android APK
         uses: actions/upload-artifact@v4
         with:
           name: ProSimUltimate-Android-APK
-          path: android_app/app/build/outputs/apk/release/app-release.apk
+          path: android_app/app/build/outputs/apk/debug/app-debug.apk
 
   build-ios:
     runs-on: macos-latest

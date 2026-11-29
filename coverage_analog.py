@@ -53,9 +53,9 @@ def t_ldr():
 safe('LDR',t_ldr)
 def t_diac():
     pass
-print('\nFAIL count:',sum(1 for r in res if not r[1]),'/',len(res))
 
 # ---- أجهزة القياس الحقيقية ----
 r=sim(3,[V(1,[1,0],10),dict(id=2,type='WATTMETER',part='W',pins=[1,0,1,2]),R(3,[2,0],'100')],0.005); chk('WATTMETER DC 10V/100ohm = 1 W',r['powers']['2'],1.0,0.01)
 r=sim(3,[dict(id=1,type='V',part='AC',pins=[1,0],dc=0,amp=20,freq=50,wave='sine'),dict(id=2,type='WATTMETER',part='W',pins=[1,0,1,2]),R(3,[2,0],'100')],0.04); chk('WATTMETER AC 20Vpk/100ohm = 2 W',r['powers']['2'],2.0,0.01)
 r=sim(3,[V(1,[1,0],10),dict(id=2,type='AMMETER',part='A',pins=[1,2]),R(3,[2,0],'100')],0.005); chk('AMMETER 10V/100ohm = 0.1 A',r['ammeters']['2'],0.1,0.01)
+print('\nfailed checks:',sum(1 for r in res if not r[1]),'/',len(res))

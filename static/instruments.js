@@ -65,6 +65,8 @@
     if (!a) { b.style.display = 'none'; return; }
     b.style.display = ''; b.dataset.tip = JSON.stringify(a);
     if (!a.converged || (a.warnings && a.warnings.length)) { b.textContent = '⚠ غير موثوق'; b.style.background = '#7f1d1d'; b.style.color = '#fecaca'; }
+    else if (a.partial) { b.textContent = '≈ تقارب جزئي • تحقق ' + a.step_error_pct + '%'; b.style.background = '#78350f'; b.style.color = '#fde68a'; }
+    else if (a.soft_nonconv) { b.textContent = '≈ تقارب جزئي'; b.style.background = '#78350f'; b.style.color = '#fde68a'; }
     else if (a.generic_models && a.generic_models.length) { b.textContent = '✓ موثّق • نموذج عام ×' + a.generic_models.length; b.style.background = '#78350f'; b.style.color = '#fde68a'; }
     else if (a.verified) { b.textContent = '✓ موثّق ' + a.step_error_pct + '%'; b.style.background = '#14532d'; b.style.color = '#bbf7d0'; }
     else { b.textContent = '✓ تقارب'; b.style.background = '#78350f'; b.style.color = '#fde68a'; }
