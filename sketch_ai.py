@@ -1,3 +1,4 @@
+import sys
 import os, json, base64, urllib.request, urllib.error
 
 PROMPT = """Analyze this hand-drawn electronic circuit sketch with extreme precision.
@@ -25,8 +26,13 @@ Rules:
 - Space components cleanly on a grid (x: 120..700, y: 120..460, step 80)."""
 
 def _load_env():
-    env_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".env")
-    if os.path.exists(env_path):
+    candidates = [
+        os.path.join(os.path.dirname(os.path.abspath(__file__)), ".env"),
+        os.path.join(getattr(sys, "_MEIPASS", ""), ".env"),
+        os.path.abspath(".env"),
+    ]
+    env_path = next((c for c in candidates if c and os.path.exists(c)), "")
+    if env_path:
         with open(env_path, encoding="utf-8") as f:
             for line in f:
                 line = line.strip()
