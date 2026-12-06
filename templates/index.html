@@ -1354,5 +1354,127 @@ setInterval(ensureAllPresetsLoaded, 1000);
     } catch(e) {}
 
 </script>
+
+
+
+<!-- AI_SKETCH_START -->
+<input type="file" id="sketch-file-input" accept="image/*" style="display:none">
+<button id="ai-sketch-fab" onclick="document.getElementById('sketch-file-input').click()"
+  title="تصوير رسمة أو اختيارها من المعرض"
+  style="position:fixed;bottom:76px;left:14px;z-index:9999;background:linear-gradient(135deg,#2563eb,#4f46e5);color:#fff;border:none;border-radius:999px;padding:10px 16px;font-weight:700;font-size:13px;cursor:pointer;box-shadow:0 6px 20px rgba(37,99,235,0.45);display:flex;align-items:center;gap:8px;font-family:inherit;">
+  <span>📷</span><span>رسم يدوي (كاميرا / معرض)</span>
+</button>
+
+<div id="ai-analysis-modal" style="display:none;position:fixed;bottom:128px;left:14px;z-index:9999;width:330px;max-width:90vw;background:#0f172a;color:#e2e8f0;border:1px solid #38bdf8;border-radius:12px;padding:14px;box-shadow:0 12px 32px rgba(0,0,0,0.6);direction:rtl;text-align:right;font-family:inherit;">
+  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;border-bottom:1px solid #1e293b;padding-bottom:6px;">
+    <strong style="color:#38bdf8;font-size:14px;">🔍 تقرير تحليل الدائرة (AI)</strong>
+    <button onclick="document.getElementById('ai-analysis-modal').style.display='none'" style="background:none;border:none;color:#94a3b8;font-size:16px;cursor:pointer;">✕</button>
+  </div>
+  <div id="ai-analysis-body" style="font-size:12.5px;line-height:1.7;"></div>
+</div>
+
+<script>
+(function() {
+  const input = document.getElementById('sketch-file-input');
+  const fab = document.getElementById('ai-sketch-fab');
+  const modal = document.getElementById('ai-analysis-modal');
+  const body = document.getElementById('ai-analysis-body');
+
+  function parseEngVal(v) {
+    if (typeof v === 'number' && isFinite(v)) return v;
+    if (typeof v !== 'string') return 0;
+    const m = v.trim().match(/^([+-]?\d*\.?\d+)\s*([pnuµmkKMGT]?)/);
+    if (!m) return 0;
+    const mult = { p:1e-12, n:1e-9, u:1e-6, 'µ':1e-6, m:1e-3, k:1e3, K:1e3, M:1e6, G:1e9, T:1e12 };
+    return parseFloat(m[1]) * (mult[m[2]] || 1);
+  }
+
+  input.addEventListener('change', async function(e) {
+    if (!e.target.files || !e.target.files.length) return;
+    const fd = new FormData();
+    fd.append('image', e.target.files[0]);
+
+    fab.disabled = true;
+    fab.innerHTML = '<span>⏳</span><span>جاري التحليل والرسم...</span>';
+
+    try {
+      const res = await fetch('/api/scan-sketch', { method: 'POST', body: fd });
+      const rawText = await res.text();
+      let data;
+      try { data = JSON.parse(rawText); } catch (_) { throw new Error('رد غير صالح من السيرفر'); }
+      if (!data.success) { alert('❌ تعذّر التحليل: ' + (data.error || 'خطأ')); return; }
+
+      const idMap = {};
+      const comps = (data.components || []).map((c, idx) => {
+        const numId = typeof c.id === 'number' ? c.id : (idx + 1);
+        idMap[String(c.id)] = numId;
+        const src = Object.assign({}, c.props || {}, c);
+        const comp = {
+          id: numId,
+          type: String(src.type || 'R'),
+          part: String(src.part || src.type || 'R'),
+          x: Math.round((Number(src.x) || (160 + idx * 100)) / 20) * 20,
+          y: Math.round((Number(src.y) || 220) / 20) * 20,
+          rot: Number(src.rot) || 0,
+          val: src.val !== undefined ? parseEngVal(src.val) : 0,
+          dc: Number(src.dc) || 0,
+          amp: Number(src.amp) || 0,
+          freq: Number(src.freq) || 0,
+          wave: src.wave || 'sine',
+          pol: src.pol || 'NPN',
+          pct: src.pct !== undefined ? Number(src.pct) : 50,
+          alpha: src.alpha !== undefined ? Number(src.alpha) : 60,
+          kp: src.kp !== undefined ? Number(src.kp) : 3.5,
+          ki: src.ki !== undefined ? Number(src.ki) : 25.0,
+          kd: src.kd !== undefined ? Number(src.kd) : 0.08,
+          load: Number(src.load) || 0,
+          closed: src.closed !== undefined ? Boolean(src.closed) : true,
+          code: src.code || ''
+        };
+        return comp;
+      });
+
+      const validIds = new Set(comps.map(c => c.id));
+      const parseEnd = (end) => {
+        if (end && typeof end === 'object') return { compId: idMap[String(end.compId)] || Number(end.compId), pin: Number(end.pin) || 0 };
+        const parts = String(end || '').split('-');
+        return { compId: idMap[parts[0]] || Number(parts[0]), pin: Math.max(0, (Number(parts[1]) || 1) - 1) };
+      };
+      const ws = (data.wires || [])
+        .map(w => ({ from: parseEnd(w.from), to: parseEnd(w.to) }))
+        .filter(w => validIds.has(w.from.compId) && validIds.has(w.to.compId));
+
+      if (typeof window.loadProjectText === 'function') {
+        try {
+          window.loadProjectText(JSON.stringify({ components: comps, wires: ws, probes: [] }), data.title || 'AI Sketch');
+        } catch (renderErr) {
+          body.innerHTML = '<div style="color:#f87171;direction:ltr;text-align:left;white-space:pre-wrap;font-size:11px;max-height:220px;overflow:auto;">'
+          + '<b>ERR:</b> ' + (renderErr.stack || renderErr.message || renderErr)
+          + '\n\n<b>COMPS[0]:</b> ' + JSON.stringify(comps[0] || {})
+          + '</div>';
+          modal.style.display = 'block';
+        }
+      }
+
+      const an = data.analysis || {};
+      body.innerHTML = `
+        <div><b>الوضع:</b> <span style="color:#4ade80">${data.mode || 'hybrid'}</span></div>
+        <div><b>الدائرة:</b> ${data.title || 'دائرة إلكترونية'}</div>
+        <div><b>التصنيف:</b> ${an.topology || '-'}</div>
+        <div><b>الحسابات والخرج:</b> ${an.notes || 'جاهزة للمحاكاة'}</div>
+        <div><b>العناصر:</b> ${comps.length} عنصر | ${ws.length} سلك</div>
+      `;
+      modal.style.display = 'block';
+    } catch (err) {
+      alert('❌ خطأ: ' + (err && err.message ? err.message : err));
+    } finally {
+      fab.disabled = false;
+      fab.innerHTML = '<span>📷</span><span>رسم يدوي (كاميرا / معرض)</span>';
+      input.value = '';
+    }
+  });
+})();
+</script>
+<!-- AI_SKETCH_END -->
 </body>
 </html>

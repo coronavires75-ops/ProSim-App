@@ -441,6 +441,18 @@ def simulate():
     except Exception as e:
         return jsonify({'status': 'error', 'message': str(e)}), 400
 
+
+@app.route('/api/scan-sketch', methods=['POST'])
+def scan_sketch():
+    from flask import request, jsonify
+    from sketch_ai import analyze_sketch_hybrid
+    if 'image' not in request.files:
+        return jsonify({'success': False, 'error': 'لم يتم العثور على صورة'}), 400
+    f = request.files['image']
+    api_key = request.form.get('api_key')
+    result = analyze_sketch_hybrid(f.read(), mime_type=f.mimetype or 'image/jpeg', api_key=api_key)
+    return jsonify(result)
+
 if __name__ == '__main__':
     print("\n🚀 ProSim Singularity v12.0 SPICE-Accurate Server is running on 127.0.0.1:5000!\n")
     app.run(host='127.0.0.1', port=5000, debug=False)
