@@ -275,6 +275,67 @@ class ProSpiceBDF2Solver:
             return dc + amp * tri
         return dc + amp * math.sin(phase)
 
+    @staticmethod
+    def _qj(el, v):
+        """شحنة وسعة الوصلة (Q, C) عند جهد v — صيغة SPICE للاستنزاف (مع FC) + الانتشار TT·Id"""
+        cj0 = float(el.get('cj0', 0.0) or 0.0); vj = max(0.05, float(el.get('vj', 0.75) or 0.75)); m = min(0.95, max(0.01, float(el.get('m', 0.33) or 0.33)))
+        fc = float(el.get('fc', 0.5) or 0.5); tt = float(el.get('tt', 0.0) or 0.0)
+        q = c = 0.0
+        if cj0 > 0:
+            if v < fc * vj:
+                a = 1.0 - v / vj; q = cj0 * vj / (1.0 - m) * (1.0 - a ** (1.0 - m)); c = cj0 * a ** (-m)
+            else:
+                f1 = vj / (1.0 - m) * (1.0 - (1.0 - fc) ** (1.0 - m)); f2 = (1.0 - fc) ** (1.0 + m); f3 = 1.0 - fc * (1.0 + m); v0 = fc * vj
+                q = cj0 * (f1 + (f3 * (v - v0) + m / (2.0 * vj) * (v * v - v0 * v0)) / f2); c = cj0 / f2 * (f3 + m * v / vj)
+        if tt > 0:
+            Is = float(el.get('Is', 1e-14) or 1e-14); nvt = float(el.get('n', 1.0) or 1.0) * VT_THERMAL; a = v / nvt
+            q += tt * Is * (_ex(a) - 1.0); c += tt * Is / nvt * _exd(a)
+        return q, max(c, 1e-18)
+
+    def _op_rails(self, el):
+        """(الكسب المفتوح، أعلى جهد خرج، أقل جهد خرج) — من خصائص القطعة: gain و vpos/vneg أو vsat (متماثل)"""
+        A = float(el.get('gain', 1e5) or 1e5)
+        vsat = abs(float(el.get('vsat', 13.5) or 13.5))
+        hi = el.get('vpos'); lo = el.get('vneg')
+        hi = vsat if hi in (None, '') else float(hi)
+        lo = -vsat if lo in (None, '') else float(lo)
+        if hi - lo < 1e-3: hi, lo = vsat, -vsat
+        return max(1.0, A), hi, lo
+
+    def _breakpoints(self, t_stop, sync_freq_guess=50.0):
+        """أزمنة القفزات (حواف المربعة/النبضية، نبضات القدح) داخل [0, t_stop] — مثل breakpoints في SPICE"""
+        out = []
+        for el in self.elements:
+            et = el.get('type')
+            if et == 'V':
+                freq = float(el.get('freq', 0.0) or 0.0); amp = float(el.get('amp', 0.0) or 0.0)
+                wave = str(el.get('wave', 'sine')).lower(); delay = float(el.get('delay', 0.0) or 0.0)
+                if 'alpha' in el and ('TRIG' in str(el.get('part', '')).upper() or 'SYNC' in str(el.get('part', '')).upper() or wave == 'pulse'):
+                    half = 0.5 / max(1.0, float(el.get('freq', sync_freq_guess) or sync_freq_guess)); a = float(el.get('alpha', 60.0)) / 180.0
+                    k = 0
+                    while k * half < t_stop and len(out) < 200000:
+                        out += [k * half + a * half, k * half + 0.95 * half]; k += 1
+                    continue
+                if freq <= 0 or amp == 0 or wave not in ('square', 'pulse'): continue
+                duty = float(el.get('duty', 0.5) or 0.5) if wave == 'square' else float(el.get('duty', 0.25) or 0.25)
+                T = 1.0 / freq; ph = float(el.get('phase', 0.0) or 0.0) / 360.0 * T
+                if delay > 0: out.append(delay)
+                k = 0
+                while delay + k * T - ph < t_stop + T and len(out) < 200000:
+                    base = delay + k * T - ph
+                    for te in (base, base + duty * T):
+                        if delay <= te <= t_stop: out.append(te)
+                    k += 1
+            elif et == 'GATE_FIRING':
+                half = 0.5 / max(1.0, float(el.get('freq', sync_freq_guess) or sync_freq_guess)); a = float(el.get('alpha', 60.0)) / 180.0
+                k = 0
+                while k * half < t_stop and len(out) < 200000:
+                    out += [k * half + a * half, k * half + 0.96 * half]; k += 1
+            elif et in ('SW', 'PUSH_BTN'):
+                for key in ('t_on', 't_off'):
+                    if el.get(key) is not None: out.append(float(el[key]))
+        return sorted({round(x, 15) for x in out if 0.0 <= x <= t_stop})
+
     def _enrich_from_request(self):
         """يكمّل الحقول الناقصة فقط من الطلب الخام وبمطابقة id صريحة. لا يكتب فوق أي قيمة موجودة،
         ولا يطابق بترتيب النوع (كان يسبب خلط قيم المفاتيح/المقاومات)."""
@@ -313,7 +374,7 @@ class ProSpiceBDF2Solver:
         branch_idx = {}
         for idx, el in enumerate(self.elements):
             etype = el['type']
-            if etype in ('V', 'VCC', 'AMMETER', 'REG', 'OP', 'PID', 'MCU', 'GATE_FIRING', 'NE555', 'LM35', 'HCSR04', 'LOGIC_TOGGLE'):
+            if etype in ('V', 'VCC', 'AMMETER', 'REG', 'OP', 'PID', 'MCU', 'GATE_FIRING', 'NE555', 'LM35', 'HCSR04', 'LOGIC_TOGGLE', 'VCVS', 'CCVS'):
                 branch_idx[idx] = n + extra_vars
                 extra_vars += 1
             elif etype == 'TRF':
@@ -322,12 +383,26 @@ class ProSpiceBDF2Solver:
 
         dim = n + extra_vars
         grid = [float(x) for x in times]; is_orig = [True] * len(grid); dt_base_u = dt   # شبكة زمنية تتنصّف محلياً عند فشل Newton
+        # نقاط توقّف (breakpoints) مثل SPICE: عند كل حافة لموجة مربعة/نبضية نضع نقطة عند الحافة (بالقيمة القديمة)
+        # ونقطة بعدها بزمن صعود قصير (القيمة الجديدة) ونحل خطوة القفزة بـ Backward-Euler (بدون رنين trapezoidal)
+        bp_left, be_step = [False] * len(grid), [False] * len(grid)
+        _bps = self._breakpoints(float(t_stop), sync_freq_guess=next((float(e['freq']) for e in self.elements if e.get('type') == 'V' and float(e.get('freq', 0) or 0) > 0), 50.0))
+        if _bps and len(_bps) <= 2 * num_steps + 2:
+            _rise = dt_base_u * 1e-3
+            import bisect as _bis
+            for te in _bps:
+                for tt, left, be in ((te, True, False), (te + _rise, False, True)):
+                    if tt <= 0.0 or tt > float(t_stop) * (1 + 1e-12) or (not left and tt >= float(t_stop)): continue
+                    k = _bis.bisect_left(grid, tt)
+                    if k < len(grid) and abs(grid[k] - tt) <= 1e-12 * dt_base_u:
+                        bp_left[k] = bp_left[k] or left; be_step[k] = be_step[k] or be; continue
+                    grid.insert(k, tt); is_orig.insert(k, False); bp_left.insert(k, left); be_step.insert(k, be)
         v_hist = [None] * len(grid)
 
         # دوائر خطية بالكامل => trapezoidal (بدون تخميد عددي، مثل SPICE)؛ وإلا BDF2 (أثبت مع الدايودات والسويتشات)
         _LINEAR = {'R', 'C', 'CELEC', 'L', 'V', 'VCC', 'I', 'POT', 'LDR', 'NTC', 'FUSE', 'AMMETER', 'WATTMETER', 'TRF', 'OP', 'GND', 'VMETER', 'OSC'}
         mode_tr = all(e.get('type') in _LINEAR for e in self.elements) or getattr(self, '_force_tr', False)
-        for _a in [a for a in list(self.__dict__) if a.startswith('_ic_') or a.startswith('_vl_') or a.startswith('_q555_') or a.startswith('_dg_') or a.startswith('_pid_') or a.startswith('_bjt_prev')]:
+        for _a in [a for a in list(self.__dict__) if a.startswith('_ic_') or a.startswith('_vl_') or a.startswith('_q555_') or a.startswith('_dg_') or a.startswith('_pid_') or a.startswith('_bjt_prev') or a.startswith('_cjst_') or a.startswith('_sw_') or a.startswith('_ujt_on_') or a.startswith('_latched_')]:
             delattr(self, _a)
         cap_v_prev1, cap_v_prev2 = {}, {}
         ind_i_prev1, ind_i_prev2 = {}, {}
@@ -354,9 +429,19 @@ class ProSpiceBDF2Solver:
             if n_to > 0: I_vec[n_to - 1] += val
 
         self._nonconv = []
+        self._op_u = {}
+        self._cjst_ = {}; self._sw_ = {}
+        self._mcu_rt = {}; self.mcu_errors = []
+        from mcu import MCU, MCUError
+        for _i, _e in enumerate(self.elements):
+            if _e.get('type') == 'MCU':
+                try: self._mcu_rt[_i] = MCU(_e.get('code', ''), _e.get('pwm_freq', 490.0))
+                except MCUError as _err: self.mcu_errors.append(f"كود المتحكم ({_e.get('part', 'MCU')}): {_err}")
+        # مكبرات بكسب 1e5: خطوة نيوتن كاملة قرب الحل (التخميد يضخّم خطأ الدخل ×A) ؛ دوائر BJT التجديدية: التخميد الأصلي أثبت
+        _auto_damp = 'stag' if any(e.get('type') in ('OP', 'PID') for e in self.elements) else 'orig'
         self._op_failed = False
         self._loose = 0
-        _STATE_PREFIX = ('_555_q_', '_bjt_prev', '_dg_', '_diac_on_', '_ic_', '_latched_', '_pid_', '_q555_', '_ujt_on_', '_vl_')
+        _STATE_PREFIX = ('_555_q_', '_bjt_prev', '_dg_', '_diac_on_', '_ic_', '_latched_', '_pid_', '_q555_', '_ujt_on_', '_vl_', '_cjst_', '_sw_')
         import copy as _copy
 
         def _take_snapshot():
@@ -387,12 +472,16 @@ class ProSpiceBDF2Solver:
             x_guess = v_hist[step - 1].copy() if step > 0 else np.zeros(dim)
             dt = (grid[step] - grid[step - 1]) if step > 0 else dt_base_u
             use_bdf2 = (step >= 2 and abs((grid[step] - grid[step - 1]) - (grid[step - 1] - grid[step - 2])) < 1e-9 * dt_base_u)
+            use_be = bool(be_step[step]) or (step >= 1 and bool(be_step[step - 1]))   # خطوة القفزة والخطوة التالية: Backward-Euler
+            if use_be: use_bdf2 = False
+            _t_left = (1e-9 * dt_base_u) if bp_left[step] else 0.0
 
             op_try = (step == 0 and getattr(self, 'use_op', True))   # نقطة التشغيل DC قبل التحليل الزمني (مثل SPICE/Proteus)
             t_step = t
             while True:
                 is_op = op_try
-                t = -1e-15 if is_op else t_step     # نقطة التشغيل تُحسب بقيمة المصادر قبل t=0 مباشرة (مثل PULSE في SPICE)
+                uic0 = (step == 0 and not is_op)
+                t = -1e-15 if is_op else (t_step - _t_left)     # نقطة التشغيل تُحسب بقيمة المصادر قبل t=0 مباشرة (مثل PULSE في SPICE)
                 _dh = []
                 for nr in range(250 if is_op else 60):
                     G = np.zeros((dim, dim))
@@ -441,6 +530,10 @@ class ProSpiceBDF2Solver:
                             stamp_g(G, p0, p1, 1e3 if active else 1e-8)
                             stamp_g(G, p0, pins[2], 1e-8 if active else 1e3)
 
+                        elif etype == 'RELAY2':
+                            on_ = self._sw_.get(idx, False)
+                            for (ca_, cb_, nc_) in el['contacts']:
+                                stamp_g(G, ca_, cb_, 20.0 if (on_ != nc_) else 1e-9)                   # تلامس 50mΩ
                         elif etype == 'RELAY':
                             v_coil = abs(node_v(p0) - node_v(p1))
                             v_nom = float(el.get('val', 5.0))
@@ -453,15 +546,89 @@ class ProSpiceBDF2Solver:
                             ival = self._parse_val(el.get('val', 0.01), 0.01)
                             stamp_i(I_vec, p0, p1, ival)
 
+                        elif etype in ('VCVS', 'CCVS') and len(pins) >= 2:
+                            # مصادر SPICE المتحكَّم فيها (من .SUBCKT): E = جهد بجهد ، H = جهد بتيار
+                            b = branch_idx[idx]; np_, nm_ = pins[0], pins[1]
+                            if np_ > 0: G[np_ - 1, b] += 1.0; G[b, np_ - 1] += 1.0
+                            if nm_ > 0: G[nm_ - 1, b] -= 1.0; G[b, nm_ - 1] -= 1.0
+                            if etype == 'VCVS' and len(pins) >= 4:
+                                if pins[2] > 0: G[b, pins[2] - 1] -= float(el['gain'])
+                                if pins[3] > 0: G[b, pins[3] - 1] += float(el['gain'])
+                            elif etype == 'CCVS' and el.get('ctrl') in branch_idx:
+                                G[b, branch_idx[el['ctrl']]] -= float(el['gain'])
+                        elif etype == 'VCCS' and len(pins) >= 4:
+                            gm_ = float(el['gain']); np_, nm_, cp_, cm_ = pins[:4]       # G: تيار gm·V(c+,c−) من n+ خلال المصدر إلى n−
+                            for nr_, sg in ((np_, 1.0), (nm_, -1.0)):
+                                if nr_ <= 0: continue
+                                if cp_ > 0: G[nr_ - 1, cp_ - 1] += sg * gm_
+                                if cm_ > 0: G[nr_ - 1, cm_ - 1] -= sg * gm_
+                        elif etype == 'CCCS' and len(pins) >= 2 and el.get('ctrl') in branch_idx:
+                            bc = branch_idx[el['ctrl']]                                    # F: تيار gain·I(Vctrl) من n+ إلى n−
+                            if pins[0] > 0: G[pins[0] - 1, bc] += float(el['gain'])
+                            if pins[1] > 0: G[pins[1] - 1, bc] -= float(el['gain'])
+
+                        elif etype == 'CJ':
+                            # سعة وصلة غير خطية بالشحنة (مثل SPICE): استنزاف CJ0·(1−V/VJ)^−M + انتشار TT·Id — صيغة محافظة على الشحنة
+                            a_j, b_j = p0, p1; vj_ = node_v(a_j) - node_v(b_j)
+                            if is_op or uic0:
+                                stamp_g(G, a_j, b_j, 1e-12)
+                            else:
+                                q_, c_ = self._qj(el, vj_); st_j = self._cjst_.get(idx, {'q1': q_, 'q2': q_, 'i': 0.0})
+                                if use_be: kf = 1.0; i_j = (q_ - st_j['q1']) / dt
+                                elif mode_tr or not use_bdf2: kf = 2.0; i_j = 2.0 * (q_ - st_j['q1']) / dt - st_j['i']
+                                else: kf = 1.5; i_j = (1.5 * q_ - 2.0 * st_j['q1'] + 0.5 * st_j['q2']) / dt
+                                g_j = kf * c_ / dt
+                                stamp_g(G, a_j, b_j, g_j); stamp_i(I_vec, a_j, b_j, i_j - g_j * vj_)
+
+                        elif etype == 'UJT2' and len(pins) >= 3:
+                            # UJT (2N2646): مقاومة بين القاعدتين RBB + مسار E→B1 يشتغل عند Vp=η·VBB+0.6 ويفصل لما Ie < Iv (تيار الوادي)
+                            ne_, nb1, nb2 = pins[0], pins[1], pins[2]
+                            stamp_g(G, nb2, nb1, 1.0 / float(el.get('rbb', 7000.0)))
+                            if self._sw_.get(idx, False):
+                                ron = float(el.get('ron', 30.0)); vv = float(el.get('vv', 2.0))
+                                stamp_g(G, ne_, nb1, 1.0 / ron); stamp_i(I_vec, nb1, ne_, vv / ron)
+                            else:
+                                i_l, g_l = _diode_iv(-(node_v(ne_) - node_v(nb1)), 1e-12, VT_THERMAL, 1.0)     # تسريب عكسي فقط
+                                stamp_g(G, ne_, nb1, g_l + 1e-9); stamp_i(I_vec, nb1, ne_, i_l - g_l * (-(node_v(ne_) - node_v(nb1))))
+
+                        elif etype == 'PUT' and len(pins) >= 3:
+                            # PUT (2N6027): A→K يشتغل لما V(A) ≥ V(G)+0.6 ويفصل لما Ia < Iv ؛ وصلة A→G دايود
+                            na_, nk_, ng_ = pins[0], pins[1], pins[2]
+                            vag = node_v(na_) - node_v(ng_); i_g, g_g = _diode_iv(vag, 1e-13, VT_THERMAL, 5.0)
+                            stamp_g(G, na_, ng_, g_g); stamp_i(I_vec, na_, ng_, i_g - g_g * vag)
+                            if self._sw_.get(idx, False):
+                                ron = float(el.get('ron', 14.0)); vt_ = float(el.get('von', 0.8))
+                                stamp_g(G, na_, nk_, 1.0 / ron); stamp_i(I_vec, nk_, na_, vt_ / ron)
+                            else:
+                                stamp_g(G, na_, nk_, 1e-9)
+
+                        elif etype == 'OPTOTRIAC' and len(pins) >= 4:
+                            # MOC30xx: LED دخل (Vf≈1.15V@10mA) + ترياك خرج يقفل لما If ≥ IFT ويفصل لما |I| < IH ؛ 304x/306x/308x: Zero-Crossing
+                            la_, lk_, m1_, m2_ = pins[:4]
+                            vl = node_v(la_) - node_v(lk_); i_l, g_l = _diode_iv(vl, 8.4e-15, 1.6 * VT_THERMAL, 1.0)
+                            stamp_g(G, la_, lk_, g_l); stamp_i(I_vec, la_, lk_, i_l - g_l * vl)
+                            if self._sw_.get(idx, False):
+                                ron = float(el.get('ron', 6.0)); vtm = float(el.get('vtm', 1.2)); vmt = node_v(m2_) - node_v(m1_)
+                                stamp_g(G, m2_, m1_, 1.0 / ron); stamp_i(I_vec, m2_, m1_, (-vtm if vmt >= 0 else vtm) / ron)
+                            else:
+                                stamp_g(G, m2_, m1_, 1e-9)
+
                         elif etype in ('C', 'CELEC') and is_op:
                             stamp_g(G, p0, p1, 1e-12)              # DC: المكثف دائرة مفتوحة
                         elif etype == 'L' and is_op:
                             stamp_g(G, p0, p1, 1e5)                # DC: الملف قصر (10 µΩ)
+                        elif etype in ('C', 'CELEC') and uic0:
+                            stamp_g(G, p0, p1, 1e9)                # UIC عند t=0: المكثف = مصدر 0V (الشرط الابتدائي) مثل SPICE
+                        elif etype == 'L' and uic0:
+                            stamp_g(G, p0, p1, 1e-12)              # UIC عند t=0: تيار الملف = 0 (مفتوح)
                         elif etype in ('C', 'CELEC'):
                             c_val = max(1e-12, self._parse_val(el.get('val', 1e-6), 1e-6))
                             v1 = cap_v_prev1.get(idx, 0.0)
                             v2 = cap_v_prev2.get(idx, 0.0)
-                            if mode_tr or not use_bdf2:
+                            if use_be:
+                                g_eq = c_val / dt
+                                i_eq = g_eq * v1
+                            elif mode_tr or not use_bdf2:
                                 g_eq = (2.0 * c_val) / dt
                                 i_prev = getattr(self, f'_ic_{idx}', 0.0)
                                 i_eq = g_eq * v1 + i_prev
@@ -475,7 +642,10 @@ class ProSpiceBDF2Solver:
                             l_val = max(1e-9, self._parse_val(el.get('val', 1e-3), 1e-3))
                             i1 = ind_i_prev1.get(idx, 0.0)
                             i2 = ind_i_prev2.get(idx, 0.0)
-                            if mode_tr or not use_bdf2:
+                            if use_be:
+                                g_eq = dt / (l_val + 1e-4 * dt)
+                                i_eq = i1
+                            elif mode_tr or not use_bdf2:
                                 g_eq = dt / (2.0 * l_val + 1e-4 * dt)
                                 v_prev = getattr(self, f'_vl_{idx}', 0.0)
                                 i_eq = i1 + g_eq * v_prev
@@ -585,7 +755,7 @@ class ProSpiceBDF2Solver:
                         elif etype == 'Q' and len(pins) >= 3:
                             nb, nc, ne = pins[0], pins[1], pins[2]
                             pol = 1.0 if el.get('pol', 'NPN') == 'NPN' else -1.0
-                            bf = max(1.0, float(el.get('bf', el.get('val', 180.0)) or 180.0)); br = float(el.get('br', 4.0)); Is_q = float(el.get('Is', 1.4e-14) or 1.4e-14); vaf = float(el.get('vaf', 100.0))
+                            bf = max(1e-3, float(el.get('bf', el.get('val', 180.0)) or 180.0)); br = max(1e-3, float(el.get('br', 4.0))); Is_q = float(el.get('Is', 1.4e-14) or 1.4e-14); vaf = float(el.get('vaf', 100.0))
                             vb_, vc_, ve_ = node_v(nb), node_v(nc), node_v(ne)
                             vbe = pol * (vb_ - ve_); vbc = pol * (vb_ - vc_)
                             _vcrit = VT_THERMAL * math.log(VT_THERMAL / (1.4142 * Is_q))
@@ -596,10 +766,23 @@ class ProSpiceBDF2Solver:
                             _vtf = VT_THERMAL * float(el.get('nf', 1.0) or 1.0)
                             aF, aR = vbe / _vtf, vbc / VT_THERMAL
                             eF, eR = _ex(aF), _ex(aR); gF, gR = Is_q / _vtf * _exd(aF), Is_q / VT_THERMAL * _exd(aR)
-                            icc = Is_q * (eF - eR); qb = max(0.05, 1.0 + (vbe - vbc) / vaf)
-                            Ic_e = icc * qb - (Is_q / br) * (eR - 1.0)
+                            # Gummel-Poon (SPICE): qb = q1·(1+√(1+4q2))/2 ، q1 = 1/(1−Vbc/VAF) ، q2 = If/IKF
+                            # Ic = (If−Ir)/qb − Ir/BR  — VAF=∞ ⇒ بلا Early ، IKF=∞ ⇒ بلا هبوط β عند التيار العالي
+                            _iva = 0.0 if (not vaf or math.isinf(vaf) or vaf <= 0) else 1.0 / vaf
+                            _ikf = float(el.get('ikf', 0) or 0)
+                            icc = Is_q * (eF - eR); _d1 = 1.0 - vbc * _iva
+                            if _d1 < 0.05: _d1 = 0.05; _iva_d = 0.0
+                            else: _iva_d = _iva
+                            q1 = 1.0 / _d1; dq1_bc = q1 * q1 * _iva_d
+                            If_ = Is_q * (eF - 1.0)
+                            if _ikf > 0 and If_ > 0:
+                                q2 = If_ / _ikf; sq = math.sqrt(1.0 + 4.0 * q2)
+                                qb = q1 * (1.0 + sq) / 2.0; dqb_be = q1 * (gF / _ikf) / sq; dqb_bc = dq1_bc * (1.0 + sq) / 2.0
+                            else:
+                                qb = q1; dqb_be = 0.0; dqb_bc = dq1_bc
+                            Ic_e = icc / qb - (Is_q / br) * (eR - 1.0)
                             Ib_e = (Is_q / bf) * (eF - 1.0) + (Is_q / br) * (eR - 1.0)
-                            dIc_be = gF * qb + icc / vaf; dIc_bc = -gR * qb - icc / vaf - gR / br
+                            dIc_be = gF / qb - icc / (qb * qb) * dqb_be; dIc_bc = -gR / qb - icc / (qb * qb) * dqb_bc - gR / br
                             dIb_be = gF / bf;            dIb_bc = gR / br
                             # صفوف التيارات الداخلة للجهاز عند (b, c, e) مقابل جهود (vb, vc, ve)
                             Jb = (dIb_be + dIb_bc, -dIb_bc, -dIb_be); Jc = (dIc_be + dIc_bc, -dIc_bc, -dIc_be)
@@ -616,8 +799,14 @@ class ProSpiceBDF2Solver:
                         elif etype == 'M' and len(pins) >= 3:
                             ng, nd, ns = pins[0], pins[1], pins[2]
                             pol = 1.0 if el.get('pol', 'N') == 'N' else -1.0
-                            vth = abs(float(el.get('vth', el.get('val', 2.5))))
+                            vth = float(el.get('vth', el.get('val', 2.5)))      # بإشارتها في إطار القطبية (سالبة = depletion/JFET)
                             kp = float(el.get('kp', 2.0)); lam = float(el.get('lambda', 0.01))
+                            if el.get('body', True) is not False:
+                                # دايود الجسم (bulk-drain) مثل SPICE لما الـ bulk متوصل بالـ source: N: S→D ، P: D→S
+                                a_b, c_b = (ns, nd) if pol > 0 else (nd, ns)
+                                vdb = node_v(a_b) - node_v(c_b)
+                                i_b, g_b = _diode_iv(vdb, 1e-14, VT_THERMAL, 0.01)
+                                stamp_g(G, a_b, c_b, g_b); stamp_i(I_vec, a_b, c_b, i_b - g_b * vdb)
                             if pol * (node_v(nd) - node_v(ns)) < 0:      # تبديل الـ D/S عند vds سالب (الجهاز متماثل)
                                 nd, ns = ns, nd
                             vg_, vd_, vs_ = node_v(ng), node_v(nd), node_v(ns)
@@ -684,12 +873,19 @@ class ProSpiceBDF2Solver:
                                 elif abs(vak) > 0.4 and (trig or (latched and iak_est >= ih)):
                                     latched = True
 
+                            # داخل نيوتن يُسمح بالإطفاء فقط؛ القدح (off→on) يتقرر بعد تقارب الخطوة — كان تجاوز مؤقت في تكرار غير متقارب يقدحه
+                            latched = latched and getattr(self, f'_latched_{idx}', False)
                             setattr(self, f'_latched_{idx}', latched)
                             if latched:
                                 stamp_g(G, na, nk, 1.0 / ron)
                                 stamp_i(I_vec, na, nk, -vtm / ron if vak >= 0 else vtm / ron)
                             else:
                                 stamp_g(G, na, nk, 1e-8)
+                            # البوابة وصلة PN حقيقية (تمر بـ VGT عند IGT) + مقاومة داخلية بين G و K — كانت مقاومة 1.2kΩ فقط
+                            igt_ = float(el.get('igt', 10e-3)); is_g = igt_ / math.expm1(vgt / (1.5 * VT_THERMAL))
+                            for (ga, gb) in (((ng, nk),) if is_scr else ((ng, nk), (nk, ng))):
+                                vg_ = node_v(ga) - node_v(gb); i_g, g_g = _diode_iv(vg_, is_g, 1.5 * VT_THERMAL, 2.0)
+                                stamp_g(G, ga, gb, g_g); stamp_i(I_vec, ga, gb, i_g - g_g * vg_)
                             stamp_g(G, ng, nk, 1.0 / rg_int)
 
                         elif etype == 'UJT' and len(pins) >= 3:
@@ -777,7 +973,7 @@ class ProSpiceBDF2Solver:
                             elif etype == 'NE555':
                                 v_trig = node_v(p0)
                                 v_out_pin = p1 if p1 > 0 else p0
-                                vcc_555 = 5.0
+                                vcc_555 = float(el.get('vcc', 5.0) or 5.0)          # كانت ثابتة 5V مهما كانت التغذية
                                 state_555 = getattr(self, f'_555_q_{idx}', True)
                                 if v_trig >= (2.0 / 3.0) * vcc_555:
                                     state_555 = False
@@ -795,10 +991,17 @@ class ProSpiceBDF2Solver:
                             elif etype == 'OP' and len(pins) >= 3:
                                 # VCVS مع تشبّع tanh وجاكوبيان صحيح (pins: +, −, out): Vout = Vsat·tanh(A·Vd/Vsat)
                                 e0 = node_v(pins[0]) - node_v(pins[1])
-                                A_ol = float(el.get('gain', 1e5) or 1e5); vsat = float(el.get('vsat', 13.5) or 13.5)
+                                A_ol, v_hi, v_lo = self._op_rails(el)
                                 _vos = 0.0 if is_op else float(el.get('vos', 5e-5))   # offset صغير بعد نقطة التشغيل (كأي op-amp حقيقي) ليخرج من اتزان غير مستقر
-                                th = math.tanh(max(-30.0, min(30.0, A_ol * (e0 + _vos) / vsat)))
-                                f_o = vsat * th; gp = A_ol * (1.0 - th * th) + 1e-9
+                                _mid, _half = 0.5 * (v_hi + v_lo), 0.5 * (v_hi - v_lo)   # تشبّع غير متماثل (تغذية أحادية مثلاً 0..5V)
+                                # تحديد قفزة نيوتن في متغير التشبّع u (مثل pnjlim في SPICE) لمنع التذبذب بين الحدّين
+                                u = (A_ol * (e0 + _vos) - _mid) / _half; up = self._op_u.get(idx)
+                                if up is not None and up * u < 0 and abs(up) > 3.0 and abs(u) > 3.0:
+                                    u = 0.0                                          # قفزة من حدّ للحدّ المقابل: نخطّط عند منتصف المنطقة الخطية
+                                self._op_u[idx] = u
+                                e0 = (u * _half + _mid) / A_ol - _vos              # نقطة الخطّية المحدودة (متسقة مع الجاكوبيان)
+                                th = math.tanh(max(-30.0, min(30.0, u)))
+                                f_o = _mid + _half * th; gp = A_ol * (1.0 - th * th) + 1e-9
                                 if pins[2] > 0: G[pins[2] - 1, b] += 1.0; G[b, pins[2] - 1] += 1.0
                                 if pins[0] > 0: G[b, pins[0] - 1] -= gp
                                 if pins[1] > 0: G[b, pins[1] - 1] += gp
@@ -822,9 +1025,13 @@ class ProSpiceBDF2Solver:
                                 I_vec[b] = f_u - gp * e0
                             elif etype in ('LM35', 'HCSR04', 'LOGIC_TOGGLE', 'MCU'):
                                 out_pin = pins[-1] if pins else 0
-                                vout = float(el.get('val', 35.0)) * 0.01 if etype == 'LM35' else (5.0 if el.get('closed', True) else 0.0)
+                                if etype == 'MCU':
+                                    _m = self._mcu_rt.get(idx); vout = _m.level(t) if _m is not None else 0.0     # خرج البرنامج الفعلي (أو PWM)
+                                    if len(pins) >= 2 and pins[0] > 0: stamp_g(G, pins[0], 0, 1e-8)               # دخل A0: مقاومة دخل 100MΩ
+                                else:
+                                    vout = float(el.get('val', 35.0)) * 0.01 if etype == 'LM35' else (5.0 if el.get('closed', True) else 0.0)
                                 if out_pin > 0: G[out_pin - 1, b] += 1.0; G[b, out_pin - 1] += 1.0
-                                G[b, b] -= 1e-2
+                                G[b, b] -= (25.0 if etype == 'MCU' else 1e-2)                                         # طرف Arduino ≈ 25Ω
                                 I_vec[b] = vout
 
                         elif etype == 'TRF' and len(pins) >= 4:
@@ -863,8 +1070,9 @@ class ProSpiceBDF2Solver:
                     if _loose: self._loose = getattr(self, '_loose', 0) + 1
                     if _strict or _loose:
                         x_guess = x_new
+                        if is_op: self._G_op = G.copy()      # جاكوبيان نقطة التشغيل = نموذج الإشارة الصغيرة (لتحليل AC)
                         break
-                    _mode = getattr(self, '_damp_mode', 'orig')
+                    _mode = getattr(self, '_damp_mode', None) or _auto_damp   # خطوة نيوتن كاملة قرب الحل (التخميد الدائم 0.9 كان يضخّم خطأ دخل المكبر ×A)
                     if _mode == 'orig':
                         alpha_damp = 0.75 if diff > 1.0 else 0.9
                     else:
@@ -888,8 +1096,12 @@ class ProSpiceBDF2Solver:
             if retry:
                 _restore_snapshot(_snap)
                 grid.insert(step, 0.5 * (grid[step - 1] + grid[step])); is_orig.insert(step, False); v_hist.insert(step, None)
+                bp_left.insert(step, False); be_step.insert(step, be_step[step])
                 continue
             v_hist[step] = x_guess
+            if step == 0 and getattr(self, '_op_only', False):
+                self._op_x = x_guess.copy(); self._branch_idx = dict(branch_idx); self._dim = dim; self._op_ok = (not self._op_failed)
+                return None
 
             for _ip, _ep in enumerate(self.elements):
                 if _ep.get('type') == 'PID' and len(_ep.get('pins', [])) >= 3:
@@ -928,6 +1140,56 @@ class ProSpiceBDF2Solver:
                         _st['clk'] = _clk
                     setattr(self, f'_dg_{_id_}', _st)
 
+            # عناصر التبديل الجديدة + سعات الوصلات: الحالة تتحدث مرة لكل خطوة مقبولة (بدون تذبذب داخل نيوتن)
+            _vx = lambda k: 0.0 if k <= 0 else float(x_guess[k - 1])
+            for _im, _m in self._mcu_rt.items():
+                _pm = self.elements[_im].get('pins', [])
+                try: _m.step(max(0.0, grid[step]), _vx(_pm[0]) if len(_pm) >= 2 else 0.0)
+                except Exception as _err:
+                    self.mcu_errors.append(f'خطأ أثناء تشغيل كود المتحكم: {_err}'); self._mcu_rt = {k: v for k, v in self._mcu_rt.items() if k != _im}; break
+            for _ix, _ex_ in enumerate(self.elements):
+                _tx = _ex_.get('type'); _px = _ex_.get('pins', [])
+                if _tx == 'CJ' and len(_px) >= 2:
+                    _vj = _vx(_px[0]) - _vx(_px[1]); _q, _c = self._qj(_ex_, _vj)
+                    if step == 0: self._cjst_[_ix] = {'q1': _q, 'q2': _q, 'i': 0.0}
+                    else:
+                        _s = self._cjst_.get(_ix, {'q1': _q, 'q2': _q, 'i': 0.0})
+                        if use_be: _i = (_q - _s['q1']) / dt
+                        elif mode_tr or not use_bdf2: _i = 2.0 * (_q - _s['q1']) / dt - _s['i']
+                        else: _i = (1.5 * _q - 2.0 * _s['q1'] + 0.5 * _s['q2']) / dt
+                        self._cjst_[_ix] = {'q1': _q, 'q2': _s['q1'], 'i': _i}
+                elif _tx in ('TRIAC', 'SCR') and len(_px) >= 3 and not getattr(self, f'_latched_{_ix}', False):
+                    _ng, _nk, _na = _px[0], _px[1], _px[2]; _vgk = _vx(_ng) - _vx(_nk); _vak = _vx(_na) - _vx(_nk)
+                    _scr = (_tx == 'SCR') or ('SCR' in str(_ex_.get('part', '')).upper()); _vgt = float(_ex_.get('vgt', 0.55))
+                    if _ex_.get('alpha') is not None:
+                        _half = 0.5 / max(1.0, sync_freq); _trig = (grid[step] % _half) >= (float(_ex_['alpha']) / 180.0) * _half
+                    else:
+                        _trig = (_vgk >= _vgt) if _scr else (abs(_vgk) >= _vgt)
+                    if _trig and ((_vak > 0.4) if _scr else (abs(_vak) > 0.4)): setattr(self, f'_latched_{_ix}', True)
+                elif _tx == 'RELAY2':
+                    _ic = abs(_vx(_px[0]) - _vx(_px[1])) / float(_ex_['rc']); _on = self._sw_.get(_ix, False)
+                    if not _on and _ic >= float(_ex_['ipull']): _on = True
+                    elif _on and _ic < float(_ex_['idrop']): _on = False
+                    self._sw_[_ix] = _on
+                elif _tx == 'UJT2' and len(_px) >= 3:
+                    _ve = _vx(_px[0]) - _vx(_px[1]); _vbb = max(0.0, _vx(_px[2]) - _vx(_px[1])); _on = self._sw_.get(_ix, False)
+                    if not _on and _ve >= float(_ex_.get('eta', 0.65)) * _vbb + 0.6: _on = True
+                    elif _on and (_ve - float(_ex_.get('vv', 2.0))) / float(_ex_.get('ron', 30.0)) < float(_ex_.get('iv', 6e-3)): _on = False
+                    self._sw_[_ix] = _on
+                elif _tx == 'PUT' and len(_px) >= 3:
+                    _va = _vx(_px[0]); _on = self._sw_.get(_ix, False)
+                    _iag = _diode_iv(_va - _vx(_px[2]), 1e-13, VT_THERMAL, 5.0)[0]
+                    if not _on and _iag >= float(_ex_.get('ip', 2e-6)): _on = True             # يقدح لما تيار A→G يعدّي Ip (مثل الداتاشيت)
+                    elif _on and (_va - _vx(_px[1]) - float(_ex_.get('von', 0.8))) / float(_ex_.get('ron', 14.0)) < float(_ex_.get('iv', 70e-6)): _on = False
+                    self._sw_[_ix] = _on
+                elif _tx == 'OPTOTRIAC' and len(_px) >= 4:
+                    _vl = _vx(_px[0]) - _vx(_px[1]); _if = _diode_iv(_vl, 8.4e-15, 1.6 * VT_THERMAL, 1.0)[0]
+                    _vm = _vx(_px[3]) - _vx(_px[2]); _on = self._sw_.get(_ix, False)
+                    _it = (abs(_vm) - float(_ex_.get('vtm', 1.2))) / float(_ex_.get('ron', 6.0)) if _on else 0.0
+                    if _on and _it < float(_ex_.get('ih', 1e-4)) and _if < float(_ex_.get('ift', 15e-3)): _on = False
+                    elif not _on and _if >= float(_ex_.get('ift', 15e-3)) and abs(_vm) > 0.5 and (not _ex_.get('zc') or abs(_vm) <= float(_ex_.get('vinh', 20.0))): _on = True
+                    self._sw_[_ix] = _on
+
             # حالة الـ 555 (latch) تتحدث مرة واحدة لكل خطوة مقبولة، خارج حلقة Newton
             for _i5, _e5 in enumerate(self.elements):
                 if _e5.get('type') == 'NE555_8' and len(_e5.get('pins', [])) >= 8:
@@ -952,11 +1214,17 @@ class ProSpiceBDF2Solver:
                     cap_v_prev1[idx] = cap_v_prev2[idx] = v_diff; setattr(self, f'_ic_{idx}', 0.0)
                 elif etype == 'L' and step == 0 and is_op:
                     ind_i_prev1[idx] = ind_i_prev2[idx] = 1e5 * v_diff; setattr(self, f'_vl_{idx}', 0.0)
+                elif etype in ('C', 'CELEC') and step == 0:
+                    cap_v_prev1[idx] = cap_v_prev2[idx] = 0.0; setattr(self, f'_ic_{idx}', 1e9 * v_diff)
+                elif etype == 'L' and step == 0:
+                    ind_i_prev1[idx] = ind_i_prev2[idx] = 0.0; setattr(self, f'_vl_{idx}', v_diff)
                 elif etype in ('C', 'CELEC'):
                     c_val = max(1e-12, self._parse_val(el.get('val', 1e-6), 1e-6))
                     v_old = cap_v_prev1.get(idx, 0.0)
                     v_older = cap_v_prev2.get(idx, 0.0)
-                    if mode_tr or not use_bdf2:
+                    if use_be:
+                        ic_new = (c_val / dt) * (v_diff - v_old)
+                    elif mode_tr or not use_bdf2:
                         g_c = (2.0 * c_val) / dt
                         ic_new = g_c * (v_diff - v_old) - getattr(self, f'_ic_{idx}', 0.0)
                     else:
@@ -969,7 +1237,9 @@ class ProSpiceBDF2Solver:
                     l_val = max(1e-9, self._parse_val(el.get('val', 1e-3), 1e-3))
                     i_old = ind_i_prev1.get(idx, 0.0)
                     i_older = ind_i_prev2.get(idx, 0.0)
-                    if mode_tr or not use_bdf2:
+                    if use_be:
+                        i_new = i_old + dt / (l_val + 1e-4 * dt) * v_diff
+                    elif mode_tr or not use_bdf2:
                         g_l = dt / (2.0 * l_val + 1e-4 * dt)
                         i_new = i_old + g_l * (getattr(self, f'_vl_{idx}', 0.0) + v_diff)
                     else:
@@ -1010,10 +1280,11 @@ class ProSpiceBDF2Solver:
                     st['rpm'] = (st['omega'] * 60.0) / (2.0 * math.pi)
                     st['torque'] = t_e
                     st['current'] = abs(i_curr)
-                    st['history']['t'].append(float(t))
-                    st['history']['rpm'].append(float(st['rpm']))
-                    st['history']['torque'].append(float(st['torque']))
-                    st['history']['current'].append(float(st['current']))
+                    if is_orig[step]:              # السجل على الشبكة الأصلية فقط (نقاط التنصيف/الحواف كانت تُطوِّله ⇒ خطأ أبعاد)
+                        st['history']['t'].append(float(t))
+                        st['history']['rpm'].append(float(st['rpm']))
+                        st['history']['torque'].append(float(st['torque']))
+                        st['history']['current'].append(float(st['current']))
 
                 elif etype == 'AMMETER':
                     b = branch_idx[idx]
@@ -1054,9 +1325,24 @@ class ProSpiceBDF2Solver:
                 mid = el.get('id', idx)
                 st = motor_states.get(mid, {})
                 i_hist = np.array(st.get('history', {}).get('current', [0.0]))
-                p_avg = float(np.mean(np.abs(vd_arr[:len(i_hist)] * i_hist))) if len(i_hist) > 0 else 0.0
+                _nm = min(len(i_hist), len(vd_arr)); p_avg = float(np.mean(np.abs(vd_arr[:_nm] * i_hist[:_nm]))) if _nm > 0 else 0.0
                 powers[mid] = round(p_avg, 2)
 
+        # أميتر True-RMS مثل Proteus: DC ثابت => القيمة بإشارتها (سالبة لو التيار داخل من الطرف −) ، متغيّر => RMS على دورات كاملة
+        self._ammeter_ac = {}
+        for idx, el in enumerate(self.elements):
+            if el['type'] != 'AMMETER' or idx not in branch_idx: continue
+            ia = v_hist[:, branch_idx[idx]]; tail = ia[int(len(ia) * 0.7):]; key = el.get('id', idx)
+            if float(np.ptp(tail)) <= 1e-3 * float(np.max(np.abs(tail))) + 1e-12:
+                ammeters[key] = float(ia[-1]); self._ammeter_ac[key] = False
+            else:
+                f_s = sync_freq if any(e.get('type') == 'V' and float(e.get('freq', 0) or 0) > 0 for e in self.elements) else 0.0
+                npts = len(ia) - 1
+                if f_s > 0 and float(t_stop) * f_s >= 1.0:
+                    ncyc = max(1, int(0.5 * float(t_stop) * f_s)); seg = ia[-(int(round(ncyc / f_s / dt_base_u)) + 1):-1] if int(round(ncyc / f_s / dt_base_u)) < npts else ia[:-1]
+                else:
+                    seg = ia[len(ia) // 2:]
+                ammeters[key] = float(np.sqrt(np.mean(seg ** 2))); self._ammeter_ac[key] = True
         node_voltages = {0: [0.0] * len(times)}
         for k in range(n):
             node_voltages[k + 1] = v_hist[:, k].tolist()
@@ -1081,7 +1367,7 @@ class ProSpiceBDF2Solver:
         converged_ok = finite and (bad == 0 or soft) and peak < 1e6 and sing == 0 and peak_i < 1e3
         self.diag = {'nonconv_steps': bad, 'steps': n_steps_total, 'worst_diff': max([d for _, d in self._nonconv], default=0.0),
                      'first_bad_step': self._nonconv[0][0] if self._nonconv else None, 'singular_steps': sing, 'peak_i': peak_i if finite else None, 'finite': finite, 'peak_v': peak if finite else None,
-                     'integrator': 'trapezoidal' if mode_tr else 'BDF2', 'meters': self._meters, 'loose_steps': self._loose, 'soft_nonconv': bool(soft),
+                     'integrator': 'trapezoidal' if mode_tr else 'BDF2', 'ammeter_ac': dict(getattr(self, '_ammeter_ac', {})), 'meters': self._meters, 'loose_steps': self._loose, 'soft_nonconv': bool(soft),
                      'op': 'UIC' if not getattr(self, 'use_op', True) else ('failed->UIC' if self._op_failed else 'DC OP')}
         if converged_ok and soft:
             explanations = ['✓ تم الحل مع تقارب جزئي عند %d خطوة تبديل (أقصى فرق %.3g V من %.3g V) — النتيجة مقبولة لكن راجعها بخطوة أدق إن لزم.' % (bad, _worst, peak)]
@@ -1105,8 +1391,8 @@ class ProSpiceBDF2Solver:
             ammeters,
             motor_states,
             bcds,
-            "",
-            [],
+            {e.get('id', i): (next(iter(self._mcu_rt.values())).lcd if self._mcu_rt else '') for i, e in enumerate(self.elements) if e.get('type') in ('LCD', 'LCD16')},
+            [l for m_ in self._mcu_rt.values() for l in m_.logs],
             [],
             fft_freqs,
             fft_mags,
@@ -1148,66 +1434,88 @@ class ProSpiceBDF2Solver:
         return {'status': 'ok', 'freqs': freqs.tolist(), 'mags': mags, 'phases': phases}
 
     def run_ac_bode_and_stability(self, f_start=1.0, f_stop=1e6, points=160, **kwargs):
-        """تحليل AC خطي حقيقي (MNA بأعداد مركبة): R, C, L, مصادر جهد، Op-Amp مثالي.
-        المصدر المُحرِّك = أول مصدر AC (سعة 1V)، وبقية المصادر أرضي AC. العناصر غير الخطية تُعتبر مفتوحة (لا نموذج إشارة صغيرة لها)."""
+        """تحليل AC إشارة صغيرة مثل SPICE/Proteus (.AC): نحسب نقطة التشغيل DC أولًا، ثم نستخدم جاكوبيان نيوتن عندها
+        (gm, gπ, ro, gd, كسب المكبر عند نقطة عمله...) كنموذج خطي لكل العناصر — الترانزستورات والدايودات والمحولات والمكبرات.
+        المصدر المُحرِّك = أول مصدر AC (سعة 1V)، وبقية المصادر أرضي AC (جهد DC ثابت)، ومصادر التيار مفتوحة."""
         self._enrich_from_request()
         freqs = np.logspace(np.log10(max(1e-2, f_start)), np.log10(max(1.0, f_stop)), int(points))
         n = max(1, self.num_nodes)
         els = self.elements
-        drv = next((i for i, e in enumerate(els) if e['type'] == 'V' and (float(e.get('freq', 0) or 0) > 0 or float(e.get('amp', 0) or 0) > 0)), None)
+        saved = getattr(self, 'use_op', True)
+        self.use_op = True; self._op_only = True
+        try:
+            self.solve_transient(t_stop=1e-3, num_steps=400)
+        finally:
+            self._op_only = False; self.use_op = saved
+        G0 = getattr(self, '_G_op', None)
+        self.ac_notes = []
+        if G0 is None:
+            self.ac_notes.append('⚠ نقطة التشغيل DC لم تتقارب — نتيجة Bode تقريبية')
+            return self._ac_linear_only(freqs, n)
+        dim = G0.shape[0]; bidx = self._branch_idx
+        drv = next((i for i, e in enumerate(els) if e['type'] == 'V' and not e.get('internal') and (float(e.get('freq', 0) or 0) > 0 or float(e.get('amp', 0) or 0) > 0)), None)
         if drv is None:
-            drv = next((i for i, e in enumerate(els) if e['type'] == 'V'), None)
-        vs = [i for i, e in enumerate(els) if e['type'] in ('V', 'VCC')]
-        ops = [i for i, e in enumerate(els) if e['type'] == 'OP' and len(e.get('pins', [])) >= 3]
-        dim = n + len(vs) + len(ops)
+            drv = next((i for i, e in enumerate(els) if e['type'] in ('V', 'VCC') and not e.get('internal')), None)
         mags = [[] for _ in range(n)]
         phases = [[] for _ in range(n)]
+        rhs = np.zeros(dim, dtype=complex)
+        if drv is not None and drv in bidx: rhs[bidx[drv]] = 1.0
+        caps = [(e['pins'][0] if len(e['pins']) > 0 else 0, e['pins'][1] if len(e['pins']) > 1 else 0, max(1e-12, self._parse_val(e.get('val', 1e-6), 1e-6)))
+                for e in els if e['type'] in ('C', 'CELEC')]
+        _xop = self._op_x; _vo = lambda k: 0.0 if k <= 0 else float(_xop[k - 1])
+        caps += [(e['pins'][0], e['pins'][1], self._qj(e, _vo(e['pins'][0]) - _vo(e['pins'][1]))[1]) for e in els if e['type'] == 'CJ' and len(e.get('pins', [])) >= 2]
+        inds = [(e['pins'][0] if len(e['pins']) > 0 else 0, e['pins'][1] if len(e['pins']) > 1 else 0, max(1e-9, self._parse_val(e.get('val', 1e-3), 1e-3)))
+                for e in els if e['type'] == 'L']
+        if any(e['type'] in ('PID', 'MOTOR') for e in els):
+            self.ac_notes.append('ملاحظة: PID والمحرك يُمثَّلان بقيمتهما عند نقطة التشغيل فقط في تحليل AC')
+
+        def stamp(A, n1, n2, y):
+            if n1 > 0: A[n1 - 1, n1 - 1] += y
+            if n2 > 0: A[n2 - 1, n2 - 1] += y
+            if n1 > 0 and n2 > 0:
+                A[n1 - 1, n2 - 1] -= y
+                A[n2 - 1, n1 - 1] -= y
         for f in freqs:
             w = 2.0 * math.pi * float(f)
-            A = np.zeros((dim, dim), dtype=complex)
-            rhs = np.zeros(dim, dtype=complex)
-            for k in range(n):
-                A[k, k] += 1e-12
-
-            def stamp(n1, n2, y):
-                if n1 > 0: A[n1 - 1, n1 - 1] += y
-                if n2 > 0: A[n2 - 1, n2 - 1] += y
-                if n1 > 0 and n2 > 0:
-                    A[n1 - 1, n2 - 1] -= y
-                    A[n2 - 1, n1 - 1] -= y
-
-            for idx, el in enumerate(els):
-                t = el['type']
-                pins = el.get('pins', [])
-                p0 = pins[0] if len(pins) > 0 else 0
-                p1 = pins[1] if len(pins) > 1 else 0
-                if t in ('R', 'FUSE', 'LDR', 'NTC'):
-                    stamp(p0, p1, 1.0 / max(1e-3, self._parse_val(el.get('val', 100.0), 100.0)))
-                elif t == 'POT':
-                    stamp(p0, p1, 1.0 / max(1e-3, self._parse_val(el.get('val', 1000.0), 1000.0)))
-                elif t in ('C', 'CELEC'):
-                    stamp(p0, p1, 1j * w * self._parse_val(el.get('val', 1e-6), 1e-6))
-                elif t == 'L':
-                    stamp(p0, p1, 1.0 / (1j * w * max(1e-12, self._parse_val(el.get('val', 1e-3), 1e-3))))
-            for j, idx in enumerate(vs):
-                el = els[idx]; pins = el.get('pins', []); p0 = pins[0] if len(pins) > 0 else 0; p1 = pins[1] if len(pins) > 1 else 0; b = n + j
-                if p0 > 0: A[p0 - 1, b] += 1.0; A[b, p0 - 1] += 1.0
-                if p1 > 0: A[p1 - 1, b] -= 1.0; A[b, p1 - 1] -= 1.0
-                A[b, b] -= 1e-9
-                rhs[b] = 1.0 if idx == drv else 0.0
-            for j, idx in enumerate(ops):
-                pins = els[idx]['pins']; b = n + len(vs) + j; pp, pm, po = pins[0], pins[1], pins[2]; gain = 1e5
-                if po > 0: A[po - 1, b] += 1.0; A[b, po - 1] += 1.0
-                if pp > 0: A[b, pp - 1] -= gain
-                if pm > 0: A[b, pm - 1] += gain
+            A = G0.astype(complex)
+            for (a, b, c) in caps: stamp(A, a, b, -1e-12 + 1j * w * c)
+            for (a, b, l) in inds: stamp(A, a, b, -1e5 + 1.0 / (1j * w * l + 1e-5))
             try:
                 x = np.linalg.solve(A, rhs)
             except np.linalg.LinAlgError:
                 x = np.linalg.lstsq(A, rhs, rcond=None)[0]
             for k in range(n):
                 h = x[k]
-                mags[k].append(float(max(-120.0, 20.0 * math.log10(max(1e-9, abs(h))))))
+                mags[k].append(float(max(-200.0, 20.0 * math.log10(max(1e-10, abs(h))))))
                 phases[k].append(float(math.degrees(math.atan2(h.imag, h.real))))
+        for k in range(n):                       # فك الطور (unwrap) ليكون متصلاً مثل Proteus/LTspice
+            phases[k] = np.degrees(np.unwrap(np.radians(phases[k]))).tolist()
+        return freqs.tolist(), mags, phases, []
+
+    def _ac_linear_only(self, freqs, n):
+        els = self.elements; vs = [i for i, e in enumerate(els) if e['type'] in ('V', 'VCC')]
+        drv = next((i for i in vs if float(els[i].get('freq', 0) or 0) > 0 or float(els[i].get('amp', 0) or 0) > 0), vs[0] if vs else None)
+        dim = n + len(vs); mags = [[] for _ in range(n)]; phases = [[] for _ in range(n)]
+        for f in freqs:
+            w = 2.0 * math.pi * float(f); A = np.zeros((dim, dim), dtype=complex); rhs = np.zeros(dim, dtype=complex)
+            for k in range(n): A[k, k] += 1e-12
+            def st(n1, n2, y):
+                if n1 > 0: A[n1 - 1, n1 - 1] += y
+                if n2 > 0: A[n2 - 1, n2 - 1] += y
+                if n1 > 0 and n2 > 0: A[n1 - 1, n2 - 1] -= y; A[n2 - 1, n1 - 1] -= y
+            for el in els:
+                p = el.get('pins', []); p0 = p[0] if p else 0; p1 = p[1] if len(p) > 1 else 0; t = el['type']
+                if t in ('R', 'FUSE', 'LDR', 'NTC', 'POT'): st(p0, p1, 1.0 / max(1e-3, self._parse_val(el.get('val', 100.0), 100.0)))
+                elif t in ('C', 'CELEC'): st(p0, p1, 1j * w * self._parse_val(el.get('val', 1e-6), 1e-6))
+                elif t == 'L': st(p0, p1, 1.0 / (1j * w * max(1e-12, self._parse_val(el.get('val', 1e-3), 1e-3))))
+            for j, idx in enumerate(vs):
+                p = els[idx].get('pins', []); p0 = p[0] if p else 0; p1 = p[1] if len(p) > 1 else 0; b = n + j
+                if p0 > 0: A[p0 - 1, b] += 1.0; A[b, p0 - 1] += 1.0
+                if p1 > 0: A[p1 - 1, b] -= 1.0; A[b, p1 - 1] -= 1.0
+                A[b, b] -= 1e-9; rhs[b] = 1.0 if idx == drv else 0.0
+            x = np.linalg.lstsq(A, rhs, rcond=None)[0]
+            for k in range(n):
+                mags[k].append(float(max(-200.0, 20.0 * math.log10(max(1e-10, abs(x[k])))))); phases[k].append(float(math.degrees(math.atan2(x[k].imag, x[k].real))))
         return freqs.tolist(), mags, phases, []
 
     def run_ac(self, f_start=10.0, f_stop=1e5, points=60, **kwargs):

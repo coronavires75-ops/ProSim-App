@@ -3,6 +3,7 @@ from solver import ProSpiceBDF2Solver
 from flask import Flask, render_template, request, jsonify, send_from_directory
 from solver import ProCircuitSolver
 import numpy as np
+import math
 import random
 import re
 
@@ -49,6 +50,7 @@ def _duty(raw):
     return d if 0.0 < d < 1.0 else None
 
 import models as _models
+import subckt as _subckt
 from models import resolve as resolve_model, zener_rz
 
 PART_MODELS = {
@@ -107,7 +109,7 @@ PART_MODELS = {
     'TIP125': (1.0e-13, 1000.0, 'PNP'), 'S8550': (1.5e-14, 220.0, 'PNP')
 }
 
-PIN_NEED = {'R': 2, 'LDR': 2, 'NTC': 2, 'FUSE': 2, 'I': 2, 'C': 2, 'CELEC': 2, 'L': 2, 'D': 2, 'LED': 2, 'Z': 2, 'DIAC': 2, 'SW': 2, 'PUSH_BTN': 2,
+PIN_NEED = {'POT3': 3, 'UJT': 3, 'OPTOTRIAC': 4, 'R': 2, 'LDR': 2, 'NTC': 2, 'FUSE': 2, 'I': 2, 'C': 2, 'CELEC': 2, 'L': 2, 'D': 2, 'LED': 2, 'Z': 2, 'DIAC': 2, 'SW': 2, 'PUSH_BTN': 2,
             'AMMETER': 2, 'POT': 2, 'MOTOR': 2, 'V': 2, 'GATE_FIRING': 2, 'VCC': 1, 'LOGIC_TOGGLE': 1, 'LM35': 1, 'HCSR04': 1, 'LCD16': 1,
             'Q': 3, 'M': 3, 'SCR': 3, 'TRIAC': 3, 'OP': 3, 'PID': 3, 'REG': 3, 'SW_SPDT': 3, 'COMPARATOR': 3, 'AND': 3, 'OR': 3, 'NAND': 3,
             'NOR': 3, 'XOR': 3, 'XNOR': 3, 'NOT': 2, 'BUF': 2, 'SCHMITT': 2, 'TRF': 4, 'BRIDGE': 4, 'WATTMETER': 4, 'NE555': 4, 'OPTO': 4,
@@ -120,6 +122,15 @@ def build_circuit(data, override_pid=None, seed=None):
     ckt = ProCircuitSolver(num_nodes=num_nodes)
     ckt.model_notes = []
     ckt.use_op = not bool(data.get('uic', False))   # افتراضياً: نقطة التشغيل DC أولاً مثل SPICE/Proteus
+    _nn = [num_nodes]
+    def newnode():                                   # عقد داخلية (مقاومات طفيلية، دوائر فرعية) — لا تظهر للمستخدم
+        _nn[0] += 1; return _nn[0]
+    def internal(ext, r):
+        if not r or r <= 0 or ext is None: return ext
+        k = newnode(); ckt.add_resistor(ext, k, float(r)); return k
+    def cj(a, b, cj0, vj, m, tt, Is, n):
+        if (cj0 or 0) > 0 or (tt or 0) > 0:
+            ckt.add_element({'type': 'CJ', 'pins': [a, b], 'cj0': float(cj0 or 0), 'vj': float(vj or 0.75), 'm': float(m or 0.33), 'tt': float(tt or 0), 'Is': float(Is or 1e-14), 'n': float(n or 1.0)})
 
     for comp in data['components']:
         ctype = comp['type']
@@ -142,10 +153,38 @@ def build_circuit(data, override_pid=None, seed=None):
 
         tol = rng.uniform(0.95, 1.05) if monte_carlo else 1.0
 
+        if ctype in ('D', 'Z', 'Q', 'M', 'OP') and _subckt.has_subckt(comp.get('model')):
+            # موديل الشركة كـ .SUBCKT: ترتيب الأطراف القياسي — MOSFET: D G S ، BJT: C B E ، دايود: A K ، Op-Amp: IN+ IN− V+ V− OUT
+            _w = []
+            ext = {'D': [pins[0], pins[1]], 'Z': [pins[0], pins[1]], 'Q': [pins[1], pins[0], pins[2]], 'M': [pins[1], pins[0], pins[2]]}.get(ctype)
+            _subs, _ = _subckt.parse_library(comp['model']); _np = len(next(iter(_subs.values()))['pins']) if _subs else 0
+            if ctype == 'OP':
+                if _np == 5:
+                    vp_, vn_ = newnode(), newnode()
+                    ckt.add_element({'type': 'V', 'pins': [vp_, 0], 'dc': parse_eng_val(comp.get('vsup_p', 15)), 'amp': 0.0, 'freq': 0.0, 'internal': True})
+                    ckt.add_element({'type': 'V', 'pins': [vn_, 0], 'dc': parse_eng_val(comp.get('vsup_n', -15)), 'amp': 0.0, 'freq': 0.0, 'internal': True})
+                    ext = [pins[0], pins[1], vp_, vn_, pins[2]]; _w.append('تغذية المكبر الداخلية %g / %g V (خاصية vsup_p / vsup_n)' % (parse_eng_val(comp.get('vsup_p', 15)), parse_eng_val(comp.get('vsup_n', -15))))
+                else:
+                    ext = [pins[0], pins[1], pins[2]]
+            try:
+                nel = _subckt.instantiate(ckt, comp['model'], ext, newnode, _w.append)
+                ckt.model_notes.append({'id': comp.get('id'), 'part': part, 'type': ctype, 'source': 'subckt', 'ignored': [],
+                                        'warn': ('.SUBCKT: ' + ' • '.join(_w)) if any('غير' in x or 'تعذّر' in x or 'LEVEL' in x for x in _w) else None, 'notes': _w, 'elements': nel})
+            except ValueError as e:
+                raise ValueError(f"القطعة #{comp.get('id')}: {e}")
+            continue
+
         if ctype in ['R', 'LDR', 'NTC']:
             if val < 0:
                 raise ValueError(f"المقاومة #{comp['id']} لا يمكن أن تكون سالبة")
-            ckt.add_resistor(pins[0], pins[1], max(val, 1e-4) * tol, id_tag=comp['id'], part=part)
+            r_ = max(val, 1e-4)
+            if ctype == 'LDR' and comp.get('lux') not in (None, ''):
+                # LDR (مثل GL5528): R = R(10 lux)·(lux/10)^−γ ، γ≈0.7 ، مقاومة الظلام 1MΩ
+                lux = max(0.01, parse_eng_val(comp['lux'])); r_ = min(parse_eng_val(comp.get('rdark', '1Meg')), r_ * (lux / 10.0) ** (-parse_eng_val(comp.get('gamma', 0.7))))
+            elif ctype == 'NTC' and comp.get('temp') not in (None, ''):
+                # NTC: R = R25·exp(B·(1/T − 1/298.15)) ، B افتراضي 3950K
+                T = parse_eng_val(comp['temp']) + 273.15; r_ = r_ * math.exp(parse_eng_val(comp.get('beta', 3950)) * (1.0 / T - 1.0 / 298.15))
+            ckt.add_resistor(pins[0], pins[1], r_ * tol, id_tag=comp['id'], part=part)
         elif ctype == 'FUSE':
             ckt.add_resistor(pins[0], pins[1], max(val, 0.005), id_tag=comp['id'], part=part)
         elif ctype == 'I':
@@ -153,8 +192,21 @@ def build_circuit(data, override_pid=None, seed=None):
             ckt.add_element({'type': 'I', 'pins': [pins[0], pins[1]], 'val': val, 'id': comp['id']})   # مصدر تيار حقيقي: التيار يمر من pin0 إلى pin1
         elif ctype == 'BRIDGE':
             ckt.add_bridge(pins[0], pins[1], pins[2], pins[3])
-        elif ctype == 'RELAY_SPDT':
-            ckt.add_spdt_relay(pins[0], pins[1], pins[2], pins[3], pins[4], v_coil=val if val > 0 else 5.0, id_tag=comp['id'])
+        elif ctype in ('RELAY_SPDT', 'RELAY'):
+            # ملف حقيقي: مقاومة (V²/0.36W للريلاي الصغير) + محاثة (τ≈1.5ms) ؛ يشتغل عند 75% من تيار الملف الاسمي ويفصل عند 30% (تخلّف)
+            # RELAY: ملف [0,1] وتلامس NO [2,3] ؛ RELAY_SPDT: ملف [0 فوق، 2 تحت] و COM [1] و NO [3] و NC [4]
+            v_nom = val if val > 0 else 5.0; pu = str(part).upper()
+            if 'SSR' in pu:
+                rc, lc, ipull, idrop = 1000.0, 0.0, 3.0 / 1000.0, 1.0 / 1000.0
+            else:
+                pw = 2.0 if ('IND' in pu or 'CONTACT' in pu) else 0.36; rc = parse_eng_val(comp.get('rcoil', v_nom * v_nom / pw)); lc = parse_eng_val(comp.get('lcoil', rc * (0.01 if pw > 1 else 1.5e-3)))
+                ipull, idrop = 0.75 * v_nom / rc, 0.30 * v_nom / rc
+            ca, cb = (pins[0], pins[1]) if ctype == 'RELAY' else (pins[0], pins[2])
+            mid = newnode() if lc > 0 else cb
+            ckt.add_resistor(ca, mid, rc)
+            if lc > 0: ckt.add_inductor(mid, cb, lc)
+            contacts = [[pins[2], pins[3], False]] if ctype == 'RELAY' else [[pins[1], pins[3], False], [pins[1], pins[4], True]]
+            ckt.add_element({'type': 'RELAY2', 'pins': [ca, mid], 'rc': rc, 'ipull': ipull, 'idrop': idrop, 'contacts': contacts, 'id': comp['id'], 'part': part})
         elif ctype == 'GATE_FIRING':
             ckt.add_gate_firing(pins[0], pins[1], alpha_deg=parse_eng_val(comp.get('alpha', 60)), freq=parse_eng_val(comp.get('freq', 50)))
         elif ctype == 'WATTMETER':
@@ -169,6 +221,10 @@ def build_circuit(data, override_pid=None, seed=None):
             ckt.add_resistor(pins[0], pins[1], 0.01 if comp.get('closed', False) else 1e9)
         elif ctype == 'AMMETER':
             ckt.add_ammeter(pins[0], pins[1], id_tag=comp['id'])
+        elif ctype == 'POT3':
+            # بوتنشيوميتر حقيقي بـ 3 أطراف: [طرف1، طرف2، المنزلق] — R(طرف1↔منزلق) = R·pct
+            pct = max(0.001, min(0.999, parse_eng_val(comp.get('pct', 50)) / 100.0)); rt = max(val, 1.0) * tol
+            ckt.add_resistor(pins[0], pins[2], rt * pct); ckt.add_resistor(pins[2], pins[1], rt * (1.0 - pct))
         elif ctype == 'POT':
             pct = max(0.001, min(1.0, parse_eng_val(comp.get('pct', 50)) / 100.0))
             ckt.add_resistor(pins[0], pins[1], max(val, 1e-3) * pct * tol, id_tag=comp['id'], part=part)
@@ -193,9 +249,12 @@ def build_circuit(data, override_pid=None, seed=None):
             ckt.add_inductor(pins[0], pins[1], max(val, 1e-9) * tol)
         elif ctype == 'TRF':
             ckt.add_transformer(pins[0], pins[1], pins[2], pins[3], ratio=val if val > 0 else 0.1)
+            lm_ = parse_eng_val(comp.get('lm', 10.0))       # محاثة المغنطة على الابتدائي: المحول لا ينقل DC (كان المحول المثالي بينقله)
+            if lm_ > 0: ckt.add_inductor(pins[0], pins[1], lm_)
         elif ctype == 'D':
             mp, note = resolve_model(comp, 'D', part, PART_MODELS.get(part)); ckt.model_notes.append(note)
             ckt.add_element({'type': 'D', 'pins': [pins[0], pins[1]], 'part': part, 'id': comp['id'], **{k: mp[k] for k in ('Is', 'n', 'rs', 'bv') if k in mp}})
+            cj(pins[0], pins[1], mp.get('cjo'), mp.get('vj', 1.0), mp.get('mj', 0.5), mp.get('tt'), mp.get('Is'), mp.get('n'))     # سعة الوصلة + زمن الاسترداد
         elif ctype == 'LED':
             mp, note = resolve_model(comp, 'LED', part, PART_MODELS.get(part, 1.85)); ckt.model_notes.append(note)
             ckt.add_element({'type': 'LED', 'pins': [pins[0], pins[1]], 'part': part, 'id': comp['id'], 'vf': mp.get('vf', 1.85), **{k: mp[k] for k in ('Is', 'n', 'rs') if k in mp}})
@@ -208,8 +267,6 @@ def build_circuit(data, override_pid=None, seed=None):
             ckt.add_regulator(pins[0], pins[1], pins[2], vout=vout, part=part)
         elif ctype == 'NE555':
             ckt.add_ne555(pins[0], pins[1], pins[2], pins[3], vcc=val if val > 0 else 5.0)
-        elif ctype == 'RELAY':
-            ckt.add_relay(pins[0], pins[1], pins[2], pins[3], v_coil=val if val > 0 else 5.0, id_tag=comp['id'])
         elif ctype == 'MOTOR':
             p_up = part.upper().replace('NEMA', 'STEPPER').replace('PMSM', 'BLDC').replace('PUMP', 'DC')
             mtype = 'STEPPER' if 'STEPPER' in p_up else (
@@ -233,15 +290,27 @@ def build_circuit(data, override_pid=None, seed=None):
                 delay=parse_eng_val(comp.get('delay', 0)), duty=_duty(comp.get('duty'))
             )
         elif ctype == 'OP':
-            ckt.add_opamp(pins[0], pins[1], pins[2])
+            _op = {'type': 'OP', 'pins': list(pins[:3]), 'part': part, 'id': comp['id']}
+            for _k in ('gain', 'vsat', 'vpos', 'vneg'):              # خصائص المكبر من الواجهة (كانت تُتجاهل: التشبّع ثابت ±13.5V)
+                if comp.get(_k) not in (None, ''): _op[_k] = parse_eng_val(comp[_k])
+            ckt.add_element(_op)
         elif ctype == 'M':
             mp, note = resolve_model(comp, 'M', part, PART_MODELS.get(part)); ckt.model_notes.append(note)
             if note['source'] == 'generic' and val > 0 and 'vth' not in comp: mp['vth'] = val
-            ckt.add_element({'type': 'M', 'pins': list(pins[:3]), 'part': part, 'id': comp['id'], **{k: mp[k] for k in ('vth', 'kp', 'lambda', 'pol') if k in mp}})
+            g_, d_, s_ = pins[0], internal(pins[1], mp.get('rd')), internal(pins[2], mp.get('rs'))
+            ckt.add_element({'type': 'M', 'pins': [g_, d_, s_], 'part': part, 'id': comp['id'], **{k: mp[k] for k in ('vth', 'kp', 'lambda', 'pol') if k in mp}})
+            if mp.get('cgs'): ckt.add_capacitor(g_, s_, float(mp['cgs']))
+            if mp.get('cgd'): ckt.add_capacitor(g_, d_, float(mp['cgd']))
+            _np = str(mp.get('pol', 'N')).upper().startswith('N')
+            cj(s_ if _np else d_, d_ if _np else s_, mp.get('cbd'), mp.get('pb', 0.8), mp.get('mj', 0.5), 0, 1e-14, 1.0)
         elif ctype == 'Q':
             mp, note = resolve_model(comp, 'Q', part, PART_MODELS.get(part)); ckt.model_notes.append(note)
             if note['source'] == 'generic' and val > 0 and 'bf' not in comp: mp['bf'] = val
-            ckt.add_element({'type': 'Q', 'pins': list(pins[:3]), 'part': part, 'id': comp['id'], **{k: mp[k] for k in ('Is', 'bf', 'br', 'vaf', 'nf', 'pol') if k in mp}})
+            b_, c_, e_ = internal(pins[0], mp.get('rb')), internal(pins[1], mp.get('rc')), internal(pins[2], mp.get('re'))
+            ckt.add_element({'type': 'Q', 'pins': [b_, c_, e_], 'part': part, 'id': comp['id'], **{k: mp[k] for k in ('Is', 'bf', 'br', 'vaf', 'nf', 'ikf', 'pol') if k in mp}})
+            _npn = str(mp.get('pol', 'NPN')).upper() != 'PNP'
+            cj(b_ if _npn else e_, e_ if _npn else b_, mp.get('cje'), mp.get('vje', 0.75), mp.get('mje', 0.33), mp.get('tf'), mp.get('Is'), mp.get('nf'))
+            cj(b_ if _npn else c_, c_ if _npn else b_, mp.get('cjc'), mp.get('vjc', 0.75), mp.get('mjc', 0.33), mp.get('tr'), mp.get('Is'), 1.0)
         elif ctype == 'SCR':
             vgt, ih = PART_MODELS.get(part, (parse_eng_val(comp.get('vgt', 0.7)), parse_eng_val(comp.get('ih', 0.005))))
             _el = {'type': 'SCR', 'pins': list(pins[:3]), 'vgt': vgt, 'ih': ih, 'part': part, 'id': comp['id']}
@@ -262,7 +331,20 @@ def build_circuit(data, override_pid=None, seed=None):
         elif ctype in ['AND', 'OR', 'NOT', 'NAND', 'NOR', 'XOR', 'XNOR', 'BUF']:
             ckt.add_element({'type': ctype, 'pins': list(pins)})
         elif ctype == 'MCU':
-            ckt.add_mcu(pins[0], pins[1], code=comp.get('code', ''), pwm_freq=val if val > 0 else 250.0, threshold=parse_eng_val(comp.get('th', 2.5)))
+            ckt.add_mcu(pins[0], pins[1], code=comp.get('code', ''), pwm_freq=val if val > 0 else 490.0, threshold=parse_eng_val(comp.get('th', 2.5)))
+        elif ctype == 'UJT':
+            # أطراف الواجهة: [E (يسار), B2 (فوق), B1 (تحت)] — PUT: [G (يسار), A (فوق), K (تحت)]
+            pu = str(part).upper()
+            if 'PUT' in pu or '6027' in pu or '6028' in pu:
+                ckt.add_element({'type': 'PUT', 'pins': [pins[1], pins[2], pins[0]], 'part': part, 'id': comp['id'], 'iv': 25e-6 if '6028' in pu else 70e-6, 'ip': 0.15e-6 if '6028' in pu else 2e-6})
+            else:
+                ckt.add_element({'type': 'UJT2', 'pins': [pins[0], pins[2], pins[1]], 'part': part, 'id': comp['id'],
+                                 'eta': parse_eng_val(comp.get('eta', 0.65)) or 0.65, 'rbb': parse_eng_val(comp.get('rbb', 7000)) or 7000.0, 'iv': parse_eng_val(comp.get('iv', 6e-3)) or 6e-3})
+        elif ctype == 'OPTOTRIAC':
+            pu = str(part).upper(); m_ = re.search(r'MOC30(\d)(\d)', pu)
+            ift = {1: 15e-3, 2: 10e-3, 3: 5e-3}.get(int(m_.group(2)) if m_ else 1, 15e-3)
+            ckt.add_element({'type': 'OPTOTRIAC', 'pins': list(pins[:4]), 'part': part, 'id': comp['id'], 'ift': ift, 'ih': 1e-4,
+                             'zc': bool(m_ and m_.group(1) in ('4', '6', '8'))})
         elif ctype in ('GND', 'VMETER', 'PROBE', 'OSC'):
             pass   # أجهزة قياس فقط: تقرأ جهد العقد ولا تؤثر على الدائرة
         else:
@@ -327,7 +409,7 @@ def simulate():
         if mode == 'bode':
             ckt = build_circuit(data, seed=seed)
             freqs, mags, phases, poles = ckt.run_ac_bode_and_stability(f_start=1.0, f_stop=1000000.0, points=160)
-            return jsonify({'status': 'success', 'mode': 'bode', 'freqs': freqs, 'mags': mags, 'phases': phases, 'poles': poles})
+            _nn0 = int(data['num_nodes']); return jsonify({'status': 'success', 'mode': 'bode', 'freqs': freqs, 'mags': mags[:_nn0], 'phases': phases[:_nn0], 'poles': poles, 'notes': getattr(ckt, 'ac_notes', [])})
         elif mode == 'autotune':
             # Real ITAE optimization on the user's actual circuit!
             pid_comp = next((c for c in data.get('components', []) if c['type'] == 'PID'), None)
@@ -366,7 +448,9 @@ def simulate():
                 except Exception: pass
             if any(c.get('type') == 'NE555_8' for c in data.get('components', [])):
                 min_steps = max(min_steps, 8000)     # توقيت الـ 555 يتحسب بدقة الخطوة الزمنية
-            min_steps = min(min_steps, 8000)
+            _LIN_TYPES = {'R', 'C', 'CELEC', 'L', 'V', 'VCC', 'I', 'POT', 'LDR', 'NTC', 'FUSE', 'AMMETER', 'WATTMETER', 'TRF', 'OP', 'GND', 'VMETER', 'OSC', 'SW', 'PUSH_BTN'}
+            _all_linear = all(c.get('type') in _LIN_TYPES for c in data.get('components', []))
+            min_steps = min(min_steps, 24000 if _all_linear else 8000)       # الدوائر الخطية سريعة: سقف أعلى للعينات
             dt = t_stop / min_steps
 
             import time as _time
@@ -378,6 +462,9 @@ def simulate():
             warnings = []
             step_err = None; stat_err = None; phase_sens = False; partial = False; orig_converged = bool(converged)
             elapsed = _time.time() - _t0
+            ppc = (len(times) - 1) / (t_stop * max_freq) if max_freq > 0 else None       # نقاط لكل دورة للمصدر الأسرع
+            if ppc is not None and ppc < 20:
+                warnings.append('عينات قليلة: %.0f نقطة لكل دورة عند %.4g Hz — الدقة محدودة. قلّل زمن المحاكاة أو استخدم دائرة أبطأ.' % (ppc, max_freq))
             def _acceptable(rr, ck):
                 d = getattr(ck, 'diag', {}) or {}
                 return bool(rr[-1]) or (bool(d.get('finite')) and d.get('nonconv_steps', 0) <= 0.30 * max(1, d.get('steps', 1)))
@@ -422,21 +509,22 @@ def simulate():
             for _n in _notes:
                 if _n.get('source') == 'unsupported' or (_n.get('warn') and _n.get('source') == 'user-model-error'):
                     warnings.append(_n['warn'])
+            warnings += list(dict.fromkeys(getattr(ckt, 'mcu_errors', [])))
             for _n in _notes:
                 if _n.get('warn') and _n.get('source') not in ('unsupported', 'generic'):
                     warnings.append(_n['warn'])        # .MODEL فيه خطأ/لا يناسب القطعة
             _generic = sorted({str(_n['part']) for _n in _notes if _n.get('source') == 'generic'})
             accuracy = {'converged': bool(converged), 'generic_models': _generic, 'unsupported': [n['part'] for n in _notes if n.get('source') == 'unsupported'], 'verified': step_err is not None, 'step_error_pct': None if step_err is None else round(step_err, 4),
-                        'nonconv_steps': diag.get('nonconv_steps', 0), 'soft_nonconv': bool(diag.get('soft_nonconv')), 'partial': partial, 'stat_error_pct': None if stat_err is None else round(stat_err, 4), 'phase_sensitive': bool(phase_sens), 'integrator': diag.get('integrator'), 'warnings': warnings,
+                        'nonconv_steps': diag.get('nonconv_steps', 0), 'soft_nonconv': bool(diag.get('soft_nonconv')), 'partial': partial, 'points_per_cycle': None if ppc is None else round(ppc, 1), 'stat_error_pct': None if stat_err is None else round(stat_err, 4), 'phase_sensitive': bool(phase_sens), 'integrator': diag.get('integrator'), 'warnings': warnings,
                         'model_notes': [n for n in getattr(ckt, 'model_notes', [])]}
 
             return jsonify({
                 'status': 'success', 'mode': mode, 'converged': converged,
-                'times': times, 'voltages': [node_voltages[k] for k in sorted(k for k in node_voltages if k > 0)], 'num_steps': len(times) - 1,
+                'times': times, 'voltages': [node_voltages[k] for k in sorted(k for k in node_voltages if 0 < k <= int(data['num_nodes']))], 'num_steps': len(times) - 1,
                 'leds': led_states, 'powers': power_stats, 'ammeters': ammeter_stats,
                 'motors': motor_stats, 'bcds': bcd_stats, 'lcds': lcd_stats,
                 'mcu_logs': mcu_logs, 'bus_frames': bus_frames,
-                'fft_freqs': fft_freqs, 'fft_mags': fft_mags, 'explanations': explanations, 'accuracy': accuracy, 'wattmeters': diag.get('meters', {})
+                'fft_freqs': fft_freqs, 'fft_mags': fft_mags, 'explanations': explanations, 'accuracy': accuracy, 'wattmeters': diag.get('meters', {}), 'ammeters_ac': diag.get('ammeter_ac', {})
             })
     except Exception as e:
         return jsonify({'status': 'error', 'message': str(e)}), 400
@@ -447,11 +535,11 @@ def scan_sketch():
     from flask import request, jsonify
     from sketch_ai import analyze_sketch_hybrid
     if 'image' not in request.files:
-        return jsonify({'success': False, 'error': 'لم يتم العثور على صورة'}), 400
+        return jsonify({'success': False, 'error': 'لم يتم العثور على صورة', 'code': 'BAD_IMAGE'}), 400
     f = request.files['image']
-    api_key = request.form.get('api_key')
+    api_key = (request.headers.get('X-Api-Key') or request.form.get('api_key') or '').strip() or None
     result = analyze_sketch_hybrid(f.read(), mime_type=f.mimetype or 'image/jpeg', api_key=api_key)
-    return jsonify(result)
+    return jsonify(result), (200 if result.get('success') else 422)
 
 if __name__ == '__main__':
     print("\n🚀 ProSim Singularity v12.0 SPICE-Accurate Server is running on 127.0.0.1:5000!\n")

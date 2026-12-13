@@ -17,9 +17,7 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt pyinstaller pywebview pillow
           python -c "from PIL import Image; Image.open('static/app_icon.png').save('static/app_icon.ico', format='ICO', sizes=[(256,256),(128,128),(64,64),(32,32)])"
-          echo "GEMINI_API_KEYS=${{ secrets.GEMINI_API_KEYS }}" > .env
-          echo "GEMINI_MODEL=gemini-3.5-flash" >> .env
-          pyinstaller --noconfirm --clean --windowed --name ProSimUltimate --onefile --icon=static/app_icon.ico --add-data "templates;templates" --add-data "static;static" --add-data ".env;." --hidden-import=sketch_ai desktop_app.py
+          pyinstaller --noconfirm --clean --windowed --name ProSimUltimate --onefile --icon=static/app_icon.ico --add-data "templates;templates" --add-data "static;static" --hidden-import=sketch_ai --hidden-import=sketch_import --hidden-import=models --hidden-import=spice_export desktop_app.py
       - uses: actions/upload-artifact@v4
         with:
           name: ProSimUltimate-Windows-EXE

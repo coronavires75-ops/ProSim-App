@@ -263,6 +263,7 @@ const LIBRARY = [
   // 2. Passives (R, L, C, Transformers)
   { cat: '2. المقاومات والمكثفات والملفات', name: 'RES (مقاومة ثابتة - أي قيمة)', type: 'R', part: 'RES', val: '1k' },
   { cat: '2. المقاومات والمكثفات والملفات', name: 'POT-HG (مقاومة متغيرة بسلايدر)', type: 'POT', part: 'POT-10K', val: '10k', pct: 50 },
+  { cat: '2. المقاومات والمكثفات والملفات', name: 'POT-3PIN (بوتنشيوميتر 3 أطراف مقسّم جهد)', type: 'POT3', part: 'POT3-10K', val: '10k', pct: 50 },
   { cat: '2. المقاومات والمكثفات والملفات', name: 'LDR (مقاومة ضوئية بسلايدر إضاءة)', type: 'LDR', part: 'LDR-LUX', val: '5k' },
   { cat: '2. المقاومات والمكثفات والملفات', name: 'NTC-10K (مقاومة حرارية بسلايدر)', type: 'NTC', part: 'NTC-10K', val: '10k' },
   { cat: '2. المقاومات والمكثفات والملفات', name: 'CAP (مكثف سيراميك غير قطبي)', type: 'C', part: 'CERAMIC', val: '100n' },
@@ -350,6 +351,9 @@ const LIBRARY = [
   { cat: '6. المتكاملات التماثلية والمنظمات', name: 'NE555 (Precision Timer IC)', type: 'NE555', part: 'NE555', val: 5.0 },
   { cat: '6. المتكاملات التماثلية والمنظمات', name: 'PC817 (Optocoupler Isolator)', type: 'OPTO', part: 'PC817' },
   { cat: '6. المتكاملات التماثلية والمنظمات', name: 'MOC3021 (Opto-TRIAC Driver)', type: 'OPTOTRIAC', part: 'MOC3021' },
+  { cat: '6. المتكاملات التماثلية والمنظمات', name: 'MOC3041 (Opto-TRIAC Zero-Crossing)', type: 'OPTOTRIAC', part: 'MOC3041' },
+  { cat: '5. إلكترونيات القوى', name: '2N2646 UJT (ترانزستور أحادي الوصلة)', type: 'UJT', part: '2N2646-UJT', eta: 0.65 },
+  { cat: '5. إلكترونيات القوى', name: '2N6027 PUT (UJT قابل للبرمجة)', type: 'UJT', part: '2N6027-PUT' },
   { cat: '6. المتكاملات التماثلية والمنظمات', name: 'RELAY-5V (SPST 5V Relay)', type: 'RELAY', part: 'RLY-5V', val: 5.0 },
   { cat: '6. المتكاملات التماثلية والمنظمات', name: 'RELAY-12V (SPST 12V Relay)', type: 'RELAY', part: 'RLY-12V', val: 12.0 },
   { cat: '6. المتكاملات التماثلية والمنظمات', name: 'RELAY-SPDT (5-Pin NO/NC Relay)', type: 'RELAY_SPDT', part: 'RLY-SPDT', val: 5.0 },
@@ -489,8 +493,9 @@ function getPins(c) {
   else if (c.type === 'LCD16') raw = [{ x: c.x - 45, y: c.y }];
   else if (c.type === 'REG') raw = [{ x: c.x - 40, y: c.y }, { x: c.x, y: c.y + 30 }, { x: c.x + 40, y: c.y }];
   else if (['OP', 'COMPARATOR', 'PID'].includes(c.type)) raw = [{ x: c.x - 40, y: c.y - 12 }, { x: c.x - 40, y: c.y + 12 }, { x: c.x + 40, y: c.y }];
+  else if (c.type === 'POT3') raw = [{ x: c.x - 40, y: c.y }, { x: c.x + 40, y: c.y }, { x: c.x, y: c.y - 30 }];
   else if (c.type === 'SW_SPDT') raw = [{ x: c.x - 40, y: c.y }, { x: c.x + 40, y: c.y - 16 }, { x: c.x + 40, y: c.y + 16 }];
-  else if (['Q', 'M', 'SCR', 'TRIAC'].includes(c.type)) raw = [{ x: c.x - 40, y: c.y }, { x: c.x + 20, y: c.y - 35 }, { x: c.x + 20, y: c.y + 35 }];
+  else if (['Q', 'M', 'SCR', 'TRIAC', 'UJT'].includes(c.type)) raw = [{ x: c.x - 40, y: c.y }, { x: c.x + 20, y: c.y - 35 }, { x: c.x + 20, y: c.y + 35 }];
   else if (['AND', 'OR', 'NAND', 'NOR', 'XOR', 'XNOR'].includes(c.type)) raw = [{ x: c.x - 40, y: c.y - 12 }, { x: c.x - 40, y: c.y + 12 }, { x: c.x + 40, y: c.y }];
   else if (['TRF', 'BRIDGE', 'WATTMETER', 'NE555', 'OPTO', 'OPTOTRIAC', 'RELAY', 'BCD7'].includes(c.type)) raw = [{ x: c.x - 40, y: c.y - 16 }, { x: c.x - 40, y: c.y + 16 }, { x: c.x + 40, y: c.y - 16 }, { x: c.x + 40, y: c.y + 16 }];
   else if (['RELAY_SPDT', 'DFF', 'JKFF'].includes(c.type)) raw = [{ x: c.x - 40, y: c.y - 16 }, { x: c.x - 40, y: c.y }, { x: c.x - 40, y: c.y + 16 }, { x: c.x + 40, y: c.y - 14 }, { x: c.x + 40, y: c.y + 14 }];
@@ -651,14 +656,21 @@ function selectComponent(c) {
       <div><label>Amplitude (V)</label><input type="number" step="any" value="${c.amp}" onchange="selected.amp=+this.value; draw(); runSim(true);"></div>
       <div><label>Freq (Hz)</label><input type="number" step="any" value="${c.freq}" onchange="selected.freq=+this.value; draw(); runSim(true);"></div>
     </div>`;
-  } else if (c.type === 'POT') {
+  } else if (c.type === 'POT' || c.type === 'POT3') {
     html = `<div class="prop-grid">
       <div><label>المقاومة الكلية</label><input type="text" value="${c.val}" onchange="selected.val=this.value; runSim(true);"></div>
       <div><label>النسبة: <b id="potV">${c.pct}%</b></label><input type="range" min="1" max="100" value="${c.pct}" oninput="selected.pct=+this.value; document.getElementById('potV').innerText=this.value+'%'; runSim(true);"></div>
     </div>`;
-  } else if (c.type === 'LDR' || c.type === 'NTC') {
-    html = `<div><label>قيمة المقاومة الحساسة: <b id="senV">${c.val} Ω</b></label>
-      <input type="range" min="100" max="50000" step="100" value="${parseFloat(c.val)||5000}" oninput="selected.val=this.value; document.getElementById('senV').innerText=this.value+' Ω'; draw(); runSim(true);"></div>`;
+  } else if (c.type === 'LDR') {
+    const lx = c.lux ?? 10;
+    html = `<div class="prop-grid"><div><label>المقاومة عند 10 lux</label><input type="text" value="${c.val}" onchange="selected.val=this.value; runSim(true);"></div>
+      <div><label>☀ شدة الإضاءة: <b id="senV">${lx} lux</b></label><input type="range" min="0" max="4" step="0.01" value="${Math.log10(Math.max(1, lx))}" oninput="selected.lux=Math.round(Math.pow(10,+this.value)); document.getElementById('senV').innerText=selected.lux+' lux'; draw(); runSim(true);"></div></div>
+      <div style="font-size:0.72rem;color:var(--muted)">R = R₁₀·(lux/10)^−0.7 ، الظلام ≈ 1MΩ</div>`;
+  } else if (c.type === 'NTC') {
+    const tc = c.temp ?? 25;
+    html = `<div class="prop-grid"><div><label>المقاومة عند 25°C</label><input type="text" value="${c.val}" onchange="selected.val=this.value; runSim(true);"></div>
+      <div><label>🌡 الحرارة: <b id="senV">${tc} °C</b></label><input type="range" min="-20" max="150" value="${tc}" oninput="selected.temp=+this.value; document.getElementById('senV').innerText=this.value+' °C'; draw(); runSim(true);"></div></div>
+      <div style="font-size:0.72rem;color:var(--muted)">R = R₂₅·exp(B(1/T − 1/298)) ، B = 3950K</div>`;
   } else if (c.type === 'LM35') {
     html = `<div><label>🌡 درجة الحرارة: <b id="lmV">${c.val} °C</b></label>
       <input type="range" min="0" max="150" value="${c.val}" oninput="selected.val=+this.value; document.getElementById('lmV').innerText=this.value+' °C'; draw(); runSim(true);"></div>`;
@@ -676,10 +688,19 @@ function selectComponent(c) {
       <div><label>Ki</label><input type="number" step="0.5" value="${c.ki}" onchange="selected.ki=+this.value; runSim(true);"></div>
       <div><label>Kd</label><input type="number" step="0.01" value="${c.kd}" onchange="selected.kd=+this.value; runSim(true);"></div>
     </div>`;
+  } else if (c.type === 'OP') {
+    html = `<div class="prop-grid">
+      <div><label>أقصى خرج +Vsat (V)</label><input type="number" step="any" value="${c.vpos ?? 13.5}" onchange="selected.vpos=+this.value; runSim(true);"></div>
+      <div><label>أقل خرج −Vsat (V)</label><input type="number" step="any" value="${c.vneg ?? -13.5}" onchange="selected.vneg=+this.value; runSim(true);"></div>
+      <div><label>الكسب المفتوح A</label><input type="text" value="${c.gain ?? '100k'}" onchange="selected.gain=this.value; runSim(true);"></div>
+    </div><div style="font-size:0.72rem;color:var(--muted)">مثال: تغذية ±15V ⇒ +13.5/−13.5 ، LM358 على 5V أحادي ⇒ 3.5 / 0</div>`;
   } else if (c.type === 'MCU') {
     html = `<div><label>كود المتحكم (Arduino C++ أو Python):</label>
       <textarea rows="4" onchange="selected.code=this.value">${c.code}</textarea></div>`;
-  } else if (['R', 'C', 'CELEC', 'L', 'Z', 'TRF', 'I', 'VCC'].includes(c.type)) {
+  } else if (c.type === 'TRF') {
+    html = `<div class="prop-grid"><div><label>نسبة اللفات (ثانوي/ابتدائي)</label><input type="text" value="${c.val}" onchange="selected.val=this.value; runSim(true);"></div>
+      <div><label>محاثة المغنطة Lm (H)</label><input type="text" value="${c.lm ?? 10}" onchange="selected.lm=this.value; runSim(true);"></div></div>`;
+  } else if (['R', 'C', 'CELEC', 'L', 'Z', 'I', 'VCC'].includes(c.type)) {
     html = `<div><label>القيمة الهندسية (مثال: 10k, 4k7, 100n, 470u, 10m)</label>
       <input type="text" value="${c.val}" onchange="selected.val=this.value; draw(); runSim(true);"></div>`;
   } else {
@@ -846,7 +867,7 @@ function drawComponent(c) {
     if (c.type === 'MOTOR' && motorStats[c.id]) sub = `${Math.abs(motorStats[c.id].rpm).toFixed(0)} RPM`;
     if (c.type === 'VMETER' && window.meterText) sub = window.meterText(c);
     if (c.type === 'WATTMETER' && simData && simData.data && simData.data.wattmeters && simData.data.wattmeters[c.id]) { const m = simData.data.wattmeters[c.id]; sub = `${m.P.toFixed(Math.abs(m.P) < 10 ? 3 : 2)} W  PF ${m.PF.toFixed(2)}`; }
-    if (c.type === 'AMMETER' && ammeterStats[c.id] !== undefined) sub = `${(ammeterStats[c.id]*1000).toFixed(1)}mA`;
+    if (c.type === 'AMMETER' && ammeterStats[c.id] !== undefined) { const _ac = (window.__ammAC || {})[c.id], _v = ammeterStats[c.id], _a = Math.abs(_v); sub = (_a >= 1 ? _v.toFixed(3) + 'A' : _a >= 1e-3 ? (_v * 1000).toFixed(2) + 'mA' : (_v * 1e6).toFixed(1) + 'µA') + (_ac ? ' rms~' : ' DC'); }
     ctx.fillText(sub, c.x, c.y + 34);
   }
 }
@@ -904,7 +925,7 @@ async function runSim(silent = false) {
   }
   ledCurrents = data.leds || {};
   motorStats = data.motors || {};
-  ammeterStats = data.ammeters || {};
+  ammeterStats = data.ammeters || {}; window.__ammAC = data.ammeters_ac || {};
   bcdStats = data.bcds || {};
   lcdStats = data.lcds || {};
   lastExplanations = data.explanations || [];
@@ -1357,124 +1378,6 @@ setInterval(ensureAllPresetsLoaded, 1000);
 
 
 
-<!-- AI_SKETCH_START -->
-<input type="file" id="sketch-file-input" accept="image/*" style="display:none">
-<button id="ai-sketch-fab" onclick="document.getElementById('sketch-file-input').click()"
-  title="تصوير رسمة أو اختيارها من المعرض"
-  style="position:fixed;bottom:76px;left:14px;z-index:9999;background:linear-gradient(135deg,#2563eb,#4f46e5);color:#fff;border:none;border-radius:999px;padding:10px 16px;font-weight:700;font-size:13px;cursor:pointer;box-shadow:0 6px 20px rgba(37,99,235,0.45);display:flex;align-items:center;gap:8px;font-family:inherit;">
-  <span>📷</span><span>رسم يدوي (كاميرا / معرض)</span>
-</button>
-
-<div id="ai-analysis-modal" style="display:none;position:fixed;bottom:128px;left:14px;z-index:9999;width:330px;max-width:90vw;background:#0f172a;color:#e2e8f0;border:1px solid #38bdf8;border-radius:12px;padding:14px;box-shadow:0 12px 32px rgba(0,0,0,0.6);direction:rtl;text-align:right;font-family:inherit;">
-  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;border-bottom:1px solid #1e293b;padding-bottom:6px;">
-    <strong style="color:#38bdf8;font-size:14px;">🔍 تقرير تحليل الدائرة (AI)</strong>
-    <button onclick="document.getElementById('ai-analysis-modal').style.display='none'" style="background:none;border:none;color:#94a3b8;font-size:16px;cursor:pointer;">✕</button>
-  </div>
-  <div id="ai-analysis-body" style="font-size:12.5px;line-height:1.7;"></div>
-</div>
-
-<script>
-(function() {
-  const input = document.getElementById('sketch-file-input');
-  const fab = document.getElementById('ai-sketch-fab');
-  const modal = document.getElementById('ai-analysis-modal');
-  const body = document.getElementById('ai-analysis-body');
-
-  function parseEngVal(v) {
-    if (typeof v === 'number' && isFinite(v)) return v;
-    if (typeof v !== 'string') return 0;
-    const m = v.trim().match(/^([+-]?\d*\.?\d+)\s*([pnuµmkKMGT]?)/);
-    if (!m) return 0;
-    const mult = { p:1e-12, n:1e-9, u:1e-6, 'µ':1e-6, m:1e-3, k:1e3, K:1e3, M:1e6, G:1e9, T:1e12 };
-    return parseFloat(m[1]) * (mult[m[2]] || 1);
-  }
-
-  input.addEventListener('change', async function(e) {
-    if (!e.target.files || !e.target.files.length) return;
-    const fd = new FormData();
-    fd.append('image', e.target.files[0]);
-
-    fab.disabled = true;
-    fab.innerHTML = '<span>⏳</span><span>جاري التحليل والرسم...</span>';
-
-    try {
-      const res = await fetch('/api/scan-sketch', { method: 'POST', body: fd });
-      const rawText = await res.text();
-      let data;
-      try { data = JSON.parse(rawText); } catch (_) { throw new Error('رد غير صالح من السيرفر'); }
-      if (!data.success) { alert('❌ تعذّر التحليل: ' + (data.error || 'خطأ')); return; }
-
-      const idMap = {};
-      const comps = (data.components || []).map((c, idx) => {
-        const numId = typeof c.id === 'number' ? c.id : (idx + 1);
-        idMap[String(c.id)] = numId;
-        const src = Object.assign({}, c.props || {}, c);
-        const comp = {
-          id: numId,
-          type: String(src.type || 'R'),
-          part: String(src.part || src.type || 'R'),
-          x: Math.round((Number(src.x) || (160 + idx * 100)) / 20) * 20,
-          y: Math.round((Number(src.y) || 220) / 20) * 20,
-          rot: Number(src.rot) || 0,
-          val: src.val !== undefined ? parseEngVal(src.val) : 0,
-          dc: Number(src.dc) || 0,
-          amp: Number(src.amp) || 0,
-          freq: Number(src.freq) || 0,
-          wave: src.wave || 'sine',
-          pol: src.pol || 'NPN',
-          pct: src.pct !== undefined ? Number(src.pct) : 50,
-          alpha: src.alpha !== undefined ? Number(src.alpha) : 60,
-          kp: src.kp !== undefined ? Number(src.kp) : 3.5,
-          ki: src.ki !== undefined ? Number(src.ki) : 25.0,
-          kd: src.kd !== undefined ? Number(src.kd) : 0.08,
-          load: Number(src.load) || 0,
-          closed: src.closed !== undefined ? Boolean(src.closed) : true,
-          code: src.code || ''
-        };
-        return comp;
-      });
-
-      const validIds = new Set(comps.map(c => c.id));
-      const parseEnd = (end) => {
-        if (end && typeof end === 'object') return { compId: idMap[String(end.compId)] || Number(end.compId), pin: Number(end.pin) || 0 };
-        const parts = String(end || '').split('-');
-        return { compId: idMap[parts[0]] || Number(parts[0]), pin: Math.max(0, (Number(parts[1]) || 1) - 1) };
-      };
-      const ws = (data.wires || [])
-        .map(w => ({ from: parseEnd(w.from), to: parseEnd(w.to) }))
-        .filter(w => validIds.has(w.from.compId) && validIds.has(w.to.compId));
-
-      if (typeof window.loadProjectText === 'function') {
-        try {
-          window.loadProjectText(JSON.stringify({ components: comps, wires: ws, probes: [] }), data.title || 'AI Sketch');
-        } catch (renderErr) {
-          body.innerHTML = '<div style="color:#f87171;direction:ltr;text-align:left;white-space:pre-wrap;font-size:11px;max-height:220px;overflow:auto;">'
-          + '<b>ERR:</b> ' + (renderErr.stack || renderErr.message || renderErr)
-          + '\n\n<b>COMPS[0]:</b> ' + JSON.stringify(comps[0] || {})
-          + '</div>';
-          modal.style.display = 'block';
-        }
-      }
-
-      const an = data.analysis || {};
-      body.innerHTML = `
-        <div><b>الوضع:</b> <span style="color:#4ade80">${data.mode || 'hybrid'}</span></div>
-        <div><b>الدائرة:</b> ${data.title || 'دائرة إلكترونية'}</div>
-        <div><b>التصنيف:</b> ${an.topology || '-'}</div>
-        <div><b>الحسابات والخرج:</b> ${an.notes || 'جاهزة للمحاكاة'}</div>
-        <div><b>العناصر:</b> ${comps.length} عنصر | ${ws.length} سلك</div>
-      `;
-      modal.style.display = 'block';
-    } catch (err) {
-      alert('❌ خطأ: ' + (err && err.message ? err.message : err));
-    } finally {
-      fab.disabled = false;
-      fab.innerHTML = '<span>📷</span><span>رسم يدوي (كاميرا / معرض)</span>';
-      input.value = '';
-    }
-  });
-})();
-</script>
-<!-- AI_SKETCH_END -->
+<script src="/static/sketch_ui.js?v=95"></script>
 </body>
 </html>

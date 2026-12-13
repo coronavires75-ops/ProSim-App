@@ -30,13 +30,24 @@ function chData(i) { const c = S.ch[i], s = series(c.src); if (!s || c.coup === 
   if (c.inv) y = y.map(v => -v); return { t: T(), y, label: s.label, c }; }
 
 /* ---------- قياسات ---------- */
-function crossings(t, y, lvl, rising) { const out = []; for (let i = 1; i < y.length; i++) { const a = y[i - 1] - lvl, b = y[i] - lvl; if (rising ? (a < 0 && b >= 0) : (a > 0 && b <= 0)) out.push(t[i - 1] + (t[i] - t[i - 1]) * (-a / ((b - a) || 1e-30))); } return out; }
+function crossings(t, y, lvl, rising, hys) { hys = hys || 0; const out = []; const below = v => rising ? v < lvl - hys : v > lvl + hys; let armed = y.length ? below(y[0]) : false;
+  for (let i = 1; i < y.length; i++) { const a = y[i - 1] - lvl, b = y[i] - lvl;
+    if (armed && (rising ? (a < 0 && b >= 0) : (a > 0 && b <= 0))) { out.push(t[i - 1] + (t[i] - t[i - 1]) * (-a / ((b - a) || 1e-30))); armed = false; }
+    if (below(y[i])) armed = true; } return out; }
 function range(t, l, r) { const n = t.length; if (!n) return [0, 0]; const dt = (t[n - 1] - t[0]) / Math.max(1, n - 1) || 1; return [Math.max(0, Math.min(n - 1, Math.floor((l - t[0]) / dt))), Math.max(0, Math.min(n, Math.ceil((r - t[0]) / dt) + 1))]; }
+/* تكامل دقيق لقطع خطية بين العينات على [a,b]: ∫y ، ∫y² ، والزمن فوق مستوى lvl */
+function integ(t, y, a, b, lvl) { let s1 = 0, s2 = 0, up = 0;
+  for (let i = 1; i < t.length; i++) { const t0 = t[i - 1], t1 = t[i]; if (t1 <= a || t0 >= b || t1 <= t0) continue; const ta = Math.max(t0, a), tb = Math.min(t1, b), k = (y[i] - y[i - 1]) / (t1 - t0);
+    const fa = y[i - 1] + k * (ta - t0), fb = y[i - 1] + k * (tb - t0), h = tb - ta; s1 += h * (fa + fb) / 2; s2 += h * (fa * fa + fa * fb + fb * fb) / 3;
+    if (fa >= lvl && fb >= lvl) up += h; else if (fa > lvl || fb > lvl) up += h * Math.abs((fa > lvl ? fa : fb) - lvl) / (Math.abs(fb - fa) || 1e-30); }
+  return { s1, s2, up, T: b - a }; }
+/* قياسات مثل الأوسيلوسكوب الحقيقي: Vavg/Vrms/Duty على عدد صحيح من الدورات (Cycle-RMS) — وإلا على كامل النافذة */
 function measure(d, l, r) { const [i0, i1] = range(d.t, l, r); const y = d.y.slice(i0, Math.max(i0 + 2, i1)), t = d.t.slice(i0, Math.max(i0 + 2, i1)); if (y.length < 2) return null;
-  let mx = -Infinity, mn = Infinity, s = 0, s2 = 0; for (const v of y) { if (v > mx) mx = v; if (v < mn) mn = v; s += v; s2 += v * v; } const avg = s / y.length, rms = Math.sqrt(s2 / y.length), mid = (mx + mn) / 2;
-  const cr = crossings(t, y, mid, true); let per = null; if (cr.length >= 2) per = (cr[cr.length - 1] - cr[0]) / (cr.length - 1);
-  let duty = null; if (per) { let hi = 0; for (const v of y) if (v > mid) hi++; duty = hi / y.length * 100; }
-  return { vmax: mx, vmin: mn, vpp: mx - mn, avg, rms, per, freq: per ? 1 / per : null, duty, cr, mid }; }
+  let mx = -Infinity, mn = Infinity; for (const v of y) { if (v > mx) mx = v; if (v < mn) mn = v; } const mid = (mx + mn) / 2, hys = 0.05 * (mx - mn);
+  const cr = (mx - mn) > 1e-9 ? crossings(t, y, mid, true, hys) : []; let per = null; if (cr.length >= 2) per = (cr[cr.length - 1] - cr[0]) / (cr.length - 1);
+  const a = per ? cr[0] : t[0], b = per ? cr[cr.length - 1] : t[t.length - 1]; const I = integ(t, y, a, b, mid); const Tw = I.T || 1e-30;
+  const avg = I.s1 / Tw, rms = Math.sqrt(Math.max(0, I.s2 / Tw)); const duty = per ? I.up / Tw * 100 : null;
+  return { vmax: mx, vmin: mn, vpp: mx - mn, avg, rms, per, freq: per ? 1 / per : null, duty, cr, mid, cycles: per ? cr.length - 1 : 0 }; }
 function dft(t, y, f, t0, nper) { let re = 0, im = 0, n = 0; const t1 = t0 + nper / f; for (let i = 0; i < t.length; i++) { if (t[i] < t0 || t[i] >= t1) continue; const a = 2 * Math.PI * f * t[i]; re += y[i] * Math.cos(a); im -= y[i] * Math.sin(a); n++; } if (!n) return null; return { amp: 2 * Math.hypot(re, im) / n, ph: Math.atan2(im, re) * 180 / Math.PI }; }
 
 /* ---------- الواجهة ---------- */
@@ -208,13 +219,18 @@ function fftOf(y, t) { let N = 1; while (N < y.length) N <<= 1; N = Math.min(N *
   for (let i = 1, j = 0; i < N; i++) { let b = N >> 1; for (; j & b; b >>= 1) j ^= b; j ^= b; if (i < j) { [re[i], re[j]] = [re[j], re[i]]; } }
   for (let len = 2; len <= N; len <<= 1) { const a = -2 * Math.PI / len; for (let i = 0; i < N; i += len) for (let k = 0; k < len / 2; k++) { const wr = Math.cos(a * k), wi = Math.sin(a * k), u = i + k, v = i + k + len / 2, xr = re[v] * wr - im[v] * wi, xi = re[v] * wi + im[v] * wr; re[v] = re[u] - xr; im[v] = im[u] - xi; re[u] += xr; im[u] += xi; } }
   const dt = (t[t.length - 1] - t[0]) / (t.length - 1), mags = []; for (let k = 0; k < N / 2; k++) mags.push(2 * Math.hypot(re[k], im[k]) / (n * 0.5)); return { mags, df: 1 / (N * dt), dc: m }; }
-function drawFFT() { const g = geom(); cx.fillStyle = '#030b06'; cx.fillRect(0, 0, W, H); const i = [0, 1, 2, 3].find(k => chData(k)); if (i === undefined) { msg('اختر مصدراً لقناة'); return []; } const d = chData(i), f = fftOf(d.y, d.t); const m0 = measure(d, 0, recLen()); const f0 = m0 && m0.freq; const fmax = Math.min(f.mags.length * f.df, f0 ? f0 * 11 : f.mags.length * f.df / 6); const nb = Math.min(f.mags.length, Math.ceil(fmax / f.df)); let pk = 1e-9; for (let k = 1; k < nb; k++) if (f.mags[k] > pk) pk = f.mags[k];
+/* سعة نغمة بدقة: DFT بنافذة Hann عند تردد مُنقّح (يلغي خطأ الـ scalloping حتى ~15%) */
+function tone(t, y, f) { const n = y.length; if (n < 4 || !(f > 0)) return 0; const m = mean(y); let re = 0, im = 0, sw = 0;
+  for (let i = 0; i < n; i++) { const w = 0.5 - 0.5 * Math.cos(2 * Math.PI * i / (n - 1)), a = 2 * Math.PI * f * t[i]; re += w * (y[i] - m) * Math.cos(a); im -= w * (y[i] - m) * Math.sin(a); sw += w; } return 2 * Math.hypot(re, im) / sw; }
+function refineBin(mags, k, df) { if (k <= 0 || k >= mags.length - 1) return k * df; const a = Math.log(mags[k - 1] + 1e-30), b = Math.log(mags[k] + 1e-30), c = Math.log(mags[k + 1] + 1e-30), den = a - 2 * b + c; const p = den ? 0.5 * (a - c) / den : 0; return (k + Math.max(-0.5, Math.min(0.5, p))) * df; }
+function drawFFT() { const g = geom(); cx.fillStyle = '#030b06'; cx.fillRect(0, 0, W, H); const i = [0, 1, 2, 3].find(k => chData(k)); if (i === undefined) { msg('اختر مصدراً لقناة'); return []; } const d = chData(i), f = fftOf(d.y, d.t); const m0 = measure(d, 0, recLen()); const f0m = m0 && m0.freq; const fmax = Math.min(f.mags.length * f.df, f0m ? f0m * 11 : f.mags.length * f.df / 6); const nb = Math.min(f.mags.length, Math.ceil(fmax / f.df)); let pk = 1e-9, kpk = 0; for (let k = 1; k < nb; k++) if (f.mags[k] > pk) { pk = f.mags[k]; kpk = k; }
   grid({ x0: g.x0, y0: g.y0, w: g.w, h: g.h, dx: g.dx, dy: g.dy }); cx.fillStyle = CH_COL[i]; cx.strokeStyle = CH_COL[i]; cx.lineWidth = 1.5; const peaks = [];
   for (let k = 1; k < nb; k++) { const x = g.x0 + k * f.df / fmax * g.w, h = f.mags[k] / pk * (g.h - 26); cx.beginPath(); cx.moveTo(x, g.y0 + g.h); cx.lineTo(x, g.y0 + g.h - h); cx.stroke(); if (k > 1 && f.mags[k] > f.mags[k - 1] && f.mags[k] >= f.mags[k + 1] && f.mags[k] > pk * 0.08) peaks.push(k); }
   cx.fillStyle = '#7c8ea8'; cx.font = '9px monospace'; for (let i = 0; i <= 10; i += 2) cx.fillText(fmt(fmax * i / 10, 'Hz'), g.x0 + i * g.dx + 2, g.y0 + g.h - 3);
-  cx.fillStyle = '#e2e8f0'; cx.font = '10px monospace'; peaks.slice(0, 8).forEach(k => { const x = g.x0 + k * f.df / fmax * g.w; cx.fillText(fmt(k * f.df, 'Hz') + ' ' + fmt(f.mags[k], 'V'), Math.min(x - 14, g.x0 + g.w - 70), g.y0 + g.h - f.mags[k] / pk * (g.h - 26) - 4); });
-  const thd = (() => { if (!peaks.length) return null; const p0 = peaks[0]; let s = 0; peaks.slice(1).forEach(k => { s += f.mags[k] * f.mags[k]; }); return Math.sqrt(s) / f.mags[p0] * 100; })();
-  cx.fillStyle = '#4ade80'; cx.font = 'bold 10px monospace'; cx.fillText(`FFT قناة ${CH_NAME[i]} | 0 → ${fmt(fmax, 'Hz')} | DC=${fmt(f.dc, 'V')}${thd != null ? ' | THD≈' + thd.toFixed(1) + '%' : ''}`, g.x0 + 6, g.y0 + 12); return [i]; }
+  cx.fillStyle = '#e2e8f0'; cx.font = '10px monospace'; peaks.slice(0, 8).forEach(k => { const x = g.x0 + k * f.df / fmax * g.w, fr = refineBin(f.mags, k, f.df); cx.fillText(fmt(fr, 'Hz') + ' ' + fmt(tone(d.t, d.y, fr), 'V'), Math.min(x - 14, g.x0 + g.w - 70), g.y0 + g.h - f.mags[k] / pk * (g.h - 26) - 4); });
+  // THD = √(ΣV_h²)/V₁ لكل التوافقيات h·f₀ (حتى العاشرة) مهما كانت صغيرة — كان يتجاهل أي توافقية < 8% من الأساسية
+  const thd = (() => { if (!kpk) return null; const f1 = refineBin(f.mags, kpk, f.df), v1 = tone(d.t, d.y, f1); if (!(v1 > 0)) return null; const fny = 0.5 / recDt(); let s2 = 0; for (let h = 2; h <= 10 && h * f1 < fny * 0.9; h++) { const vh = tone(d.t, d.y, h * f1); if (vh > 1e-7 * v1) s2 += vh * vh; } return Math.sqrt(s2) / v1 * 100; })();
+  S.fftInfo = { thd }; cx.fillStyle = '#4ade80'; cx.font = 'bold 10px monospace'; cx.fillText(`FFT قناة ${CH_NAME[i]} | 0 → ${fmt(fmax, 'Hz')} | DC=${fmt(f.dc, 'V')}${thd != null ? ' | THD=' + (thd < 0.1 ? thd.toFixed(3) : thd.toFixed(2)) + '%' : ''}`, g.x0 + 6, g.y0 + 12); return [i]; }
 
 function drawBode() { const g = geom(); grid(g); const s = SD(); const d = s && s.data; if (!d || !d.freqs) { msg('جاري حساب Bode…'); return []; }
   const pn = (src) => { if (!src || src === 'none') return 0; if (src[0] === 'p') { const q = (s.net.probeMap || [])[+src.slice(2)]; return q ? q.node : 0; } return +src.slice(2) || 0; };
@@ -223,11 +239,15 @@ function drawBode() { const g = geom(); grid(g); const s = SD(); const d = s && 
   let mx = Math.max(...mags), mn = Math.min(...mags); mx = Math.ceil(mx / 10) * 10 + 10; mn = Math.floor(mn / 10) * 10 - 10; const yM = v => g.y0 + (mx - v) / (mx - mn) * g.h, xF = f => g.x0 + (Math.log10(f) - lf0) / (lf1 - lf0) * g.w;
   cx.font = '9px monospace'; cx.fillStyle = '#7c8ea8'; for (let e = Math.ceil(lf0); e <= lf1; e++) { const x = xF(Math.pow(10, e)); cx.strokeStyle = '#1d5a3a'; cx.beginPath(); cx.moveTo(x, g.y0); cx.lineTo(x, g.y0 + g.h); cx.stroke(); cx.fillText(fmt(Math.pow(10, e), 'Hz'), x + 2, g.y0 + g.h - 3); }
   for (let v = Math.ceil(mn / 10) * 10; v <= mx; v += 10) { cx.fillText(v + 'dB', g.x0 + 2, yM(v) - 2); }
+  let pH = 90, pL = -180; if (ph.length) { pH = Math.max(90, Math.ceil(Math.max(...ph) / 90) * 90); pL = Math.min(-90, Math.floor(Math.min(...ph) / 90) * 90); if (pH - pL < 180) pL = pH - 180; } const yP = v => g.y0 + (pH - v) / (pH - pL) * g.h;
   cx.save(); cx.beginPath(); cx.rect(g.x0, g.y0, g.w, g.h); cx.clip(); cx.strokeStyle = '#a855f7'; cx.lineWidth = 2.2; cx.beginPath(); mags.forEach((v, i) => { const x = xF(fr[i]), y = yM(v); i ? cx.lineTo(x, y) : cx.moveTo(x, y); }); cx.stroke();
-  if (ph.length) { cx.strokeStyle = '#38bdf8'; cx.lineWidth = 1.6; cx.beginPath(); ph.forEach((v, i) => { const x = xF(fr[i]), y = g.y0 + (90 - v) / 270 * g.h; i ? cx.lineTo(x, y) : cx.moveTo(x, y); }); cx.stroke(); } cx.restore();
-  cx.fillStyle = '#38bdf8'; cx.font = '9px monospace'; cx.textAlign = 'right'; [90, 0, -90, -180].forEach(a => cx.fillText(a + '°', g.x0 + g.w - 3, g.y0 + (90 - a) / 270 * g.h - 2)); cx.textAlign = 'left';
+  if (ph.length) { cx.strokeStyle = '#38bdf8'; cx.lineWidth = 1.6; cx.beginPath(); ph.forEach((v, i) => { const x = xF(fr[i]), y = yP(v); i ? cx.lineTo(x, y) : cx.moveTo(x, y); }); cx.stroke(); } cx.restore();
+  cx.fillStyle = '#38bdf8'; cx.font = '9px monospace'; cx.textAlign = 'right'; for (let a = pH; a >= pL; a -= (pH - pL > 360 ? 180 : 90)) cx.fillText(a + '°', g.x0 + g.w - 3, yP(a) - 2); cx.textAlign = 'left';
   cx.fillStyle = '#a855f7'; cx.font = 'bold 10px monospace'; cx.fillText('Magnitude (dB)', g.x0 + 6, g.y0 + 12); cx.fillStyle = '#38bdf8'; cx.fillText('Phase (°)', g.x0 + 110, g.y0 + 12); cx.fillStyle = '#94a3b8'; cx.fillText(S.bodeNote, g.x0 + 6, g.y0 + 26);
-  const i3 = mags.findIndex(v => v <= mags[0] - 3); if (i3 > 0) { cx.fillStyle = '#facc15'; cx.fillText('f(-3dB)≈' + fmt(fr[i3], 'Hz'), g.x0 + 190, g.y0 + 12); } return []; }
+  // نقاط −3dB من القمة (تصلح للتمرير المنخفض والعالي والنطاقي) بالاستيفاء اللوغاريتمي
+  let ipk = 0; mags.forEach((v, i) => { if (v > mags[ipk]) ipk = i; }); const lv = mags[ipk] - 3, xi = (i, j) => Math.pow(10, Math.log10(fr[i]) + (lv - mags[i]) / ((mags[j] - mags[i]) || 1e-30) * (Math.log10(fr[j]) - Math.log10(fr[i])));
+  let fl = null, fh = null; for (let i = ipk; i > 0; i--) if (mags[i - 1] < lv) { fl = xi(i - 1, i); break; } for (let i = ipk; i < mags.length - 1; i++) if (mags[i + 1] < lv) { fh = xi(i, i + 1); break; }
+  S.bodeInfo = { peak: mags[ipk], fpk: fr[ipk], fl, fh }; cx.fillStyle = '#facc15'; cx.fillText(`max ${mags[ipk].toFixed(2)}dB${fl ? ' | fL(−3dB)=' + fmt(fl, 'Hz') : ''}${fh ? ' | fH(−3dB)=' + fmt(fh, 'Hz') : ''}`, g.x0 + 190, g.y0 + 12); return []; }
 
 function drawMotor() { const g = geom(); grid(g); const ms = typeof motorStats !== 'undefined' ? motorStats : {}; const k = Object.keys(ms)[0]; if (k === undefined) { msg('لا يوجد محرك في الدائرة'); return []; } const h = ms[k].history || {}; const series3 = [['rpm', '#4ade80', 'RPM'], ['torque', '#facc15', 'N·m'], ['current', '#f87171', 'A']];
   series3.forEach(([key, col, u], j) => { const a = h[key] || []; if (a.length < 2) return; const mx = Math.max(1e-9, ...a.map(Math.abs)); cx.strokeStyle = col; cx.lineWidth = 1.8; cx.beginPath(); a.forEach((v, i) => { const x = g.x0 + i / (a.length - 1) * g.w, y = g.y0 + g.h - 14 - Math.abs(v) / mx * (g.h - 40); i ? cx.lineTo(x, y) : cx.moveTo(x, y); }); cx.stroke(); cx.fillStyle = col; cx.font = 'bold 10px monospace'; cx.fillText(`${key}: max ${mx.toFixed(2)} ${u}`, g.x0 + 6 + j * 150, g.y0 + 12); }); return []; }
@@ -280,7 +300,7 @@ function rerun(now) { clearTimeout(S.tm); const go = async () => { if (S.busy) {
 /* LIVE TUNE */
 function collectLive() { liveItems = []; const cs = typeof components !== 'undefined' ? components : [];
   cs.forEach(c => { if (['SCR', 'TRIAC', 'GATE_FIRING'].includes(c.type) && c.alpha !== undefined) liveItems.push({ k: 'a' + c.id, l: `α زاوية الإشعال — ${c.part}`, min: 5, max: 175, get: () => c.alpha, set: v => { c.alpha = Math.round(v); }, u: '°' });
-    if (c.type === 'POT') liveItems.push({ k: 'p' + c.id, l: `POT ${c.part} %`, min: 0, max: 100, get: () => c.pct == null ? 50 : c.pct, set: v => { c.pct = Math.round(v); }, u: '%' });
+    if (c.type === 'POT' || c.type === 'POT3') liveItems.push({ k: 'p' + c.id, l: `POT ${c.part} %`, min: 0, max: 100, get: () => c.pct == null ? 50 : c.pct, set: v => { c.pct = Math.round(v); }, u: '%' });
     if (c.type === 'V') { if (c.freq > 0) { liveItems.push({ k: 'va' + c.id, l: `V${c.id} سعة (Vpk)`, min: 0, max: Math.max(20, 2 * c.amp), get: () => c.amp, set: v => { c.amp = Number(v.toFixed(2)); }, u: 'V' }); liveItems.push({ k: 'vf' + c.id, l: `V${c.id} تردد (Hz)`, min: 1, max: Math.max(500, 2 * c.freq), get: () => c.freq, set: v => { c.freq = Math.max(1, Math.round(v)); }, u: 'Hz' }); } else liveItems.push({ k: 'vd' + c.id, l: `V${c.id} جهد DC`, min: 0, max: Math.max(12, 2 * c.dc), get: () => c.dc, set: v => { c.dc = Number(v.toFixed(2)); }, u: 'V' }); } }); }
 function setupLive(key) { liveItems.sort((a, b) => (a.k[0] === 'a' ? 0 : a.k[0] === 'p' ? 1 : 2) - (b.k[0] === 'a' ? 0 : b.k[0] === 'p' ? 1 : 2)); const it = liveItems.find(x => x.k === key) || liveItems[0]; const sl = el.root.querySelector('#psLs'), lv = el.root.querySelector('#psLv'); if (!it) { sl.disabled = true; lv.textContent = ''; S.live = null; return; } S.live = it.k; sl.disabled = false; sl.min = it.min; sl.max = it.max; sl.step = (it.max - it.min) > 50 ? 1 : 0.05; sl.value = it.get(); lv.textContent = Number(it.get()).toFixed(it.u === 'V' ? 1 : 0) + it.u; }
 function liveSet(v) { const it = liveItems.find(x => x.k === S.live); if (!it) return; it.set(v); el.root.querySelector('#psLv').textContent = Number(it.get()).toFixed(it.u === 'V' ? 1 : 0) + it.u; S.frozen = null; S.running = true; rerun(false); }
@@ -300,5 +320,5 @@ const _run = window.runSim; if (typeof _run === 'function') window.runSim = asyn
 window.openScope = function () { build(); el.root.style.display = 'flex'; S.frozen = null; S.running = true; if (typeof simData === 'undefined' || !simData) { window.runSim(true); } else { refreshSources(); refreshUI(); setTimeout(draw, 30); setTimeout(draw, 250); } };
 window.drawScope = function () { if (el.root && el.root.style.display !== 'none') draw(); };
 window.setScopeMode = function (m) { build(); S.mode = ({ time: 'time', logic: 'logic', fft: 'fft', bode: 'bode', motor: 'motor' })[m] || 'time'; refreshUI(); draw(); };
-window.ProScope = { S, open: () => window.openScope(), draw, autoset, measure, chData };
+window.ProScope = { S, open: () => window.openScope(), draw, autoset, measure, chData, tone, crossings };
 })();

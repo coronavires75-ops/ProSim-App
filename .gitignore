@@ -1,2 +1,6 @@
 .env
 server.log
+*.log
+__pycache__/
+*.pyc
+.venv/

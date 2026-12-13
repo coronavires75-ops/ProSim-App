@@ -4,11 +4,15 @@ import math
 from models import resolve as resolve_model, VT, spice_num
 
 def _num(v, d=0.0):
+    """قيم الواجهة بنفس اصطلاح ProSim/Proteus (M = ميجا ، m = ملّي) — spice_num يعتبر M ملّي (اصطلاح SPICE) فكان 1M يُصدَّر 1mΩ"""
     try:
         if v is None or v == '': return d
-        return spice_num(v) if isinstance(v, str) else float(v)
+        if not isinstance(v, str): return float(v)
+        from app import parse_eng_val
+        return parse_eng_val(v)
     except Exception:
-        return d
+        try: return spice_num(v)
+        except Exception: return d
 
 def _fmt(x):
     return repr(float(x)) if not float(x).is_integer() or abs(x) > 1e15 else str(int(x))
@@ -31,6 +35,8 @@ def _src(c):
 def _dmodel(name, p):
     parts = [f"IS={p.get('Is', 2.55e-9):.6g}", f"N={p.get('n', 1.75):.6g}", f"RS={p.get('rs', 0.05):.6g}"]
     if p.get('bv'): parts += [f"BV={p['bv']:.6g}", "IBV=1m"]
+    for k, nm in (('cjo', 'CJO'), ('vj', 'VJ'), ('mj', 'M'), ('tt', 'TT')):
+        if p.get(k): parts.append(f"{nm}={p[k]:.6g}")
     return f".model {name} D({' '.join(parts)})"
 
 def spice_netlist(data, part_models=None):
@@ -45,6 +51,9 @@ def spice_netlist(data, part_models=None):
             return len(p) >= n
         if t in ('R', 'FUSE', 'LDR', 'NTC') and need(2):
             lines.append(f"R{i} {p[0]} {p[1]} {_fmt(max(_num(val, 1000.0), 1e-6))}")
+        elif t == 'POT3' and need(3):
+            pct = _num(c.get('pct'), 50.0) / 100.0; rt = _num(val, 10000.0)
+            lines += [f"R{i}a {p[0]} {p[2]} {_fmt(max(rt * pct, 1e-3))}", f"R{i}b {p[2]} {p[1]} {_fmt(max(rt * (1 - pct), 1e-3))}"]
         elif t == 'POT' and need(2):
             pct = _num(c.get('pct'), 50.0) / 100.0
             lines.append(f"R{i} {p[0]} {p[1]} {_fmt(max(_num(val, 10000.0) * pct, 1e-3))}")
@@ -70,20 +79,27 @@ def spice_netlist(data, part_models=None):
             mp, note = resolve_model(c, 'Z', part, part_models.get(part, _num(val, 5.1))); vz = float(mp.get('val', _num(val, 5.1)))
             rz = float(mp.get('rz', zener_rz(vz))); nm = f"DZ_{i}"
             models[nm] = f".model {nm} D(IS=1n N=1.7 RS=0.5 BV={vz:.6g} IBV=20m NBV={rz * 0.02 / VT:.4g})"
-            lines.append(f"D{i} {p[1]} {p[0]} {nm}   ; zener: cathode=pin0 (anode on pin1)")
+            lines.append(f"D{i} {p[0]} {p[1]} {nm}   ; zener: anode=pin0, cathode=pin1 (نفس اتجاه المحاكي)")
         elif t == 'Q' and need(3):
             mp, note = resolve_model(c, 'Q', part, part_models.get(part)); nm = f"Q_{i}"
             kind = 'PNP' if str(mp.get('pol', 'NPN')).upper().startswith('P') else 'NPN'
-            models[nm] = f".model {nm} {kind}(IS={mp.get('Is', 1.4e-14):.6g} BF={mp.get('bf', 200):.6g} BR={mp.get('br', 4):.6g} VAF={mp.get('vaf', 100):.6g} NF={mp.get('nf', 1):.6g})"
+            _vaf = float(mp.get('vaf', 100)); _vafs = f" VAF={_vaf:.6g}" if math.isfinite(_vaf) and _vaf > 0 else ''
+            _ex = ''.join(f" {nm2}={mp[k]:.6g}" for k, nm2 in (('ikf', 'IKF'), ('rb', 'RB'), ('rc', 'RC'), ('re', 'RE'), ('cje', 'CJE'), ('vje', 'VJE'), ('mje', 'MJE'),
+                                                               ('cjc', 'CJC'), ('vjc', 'VJC'), ('mjc', 'MJC'), ('tf', 'TF'), ('tr', 'TR')) if mp.get(k))
+            models[nm] = f".model {nm} {kind}(IS={mp.get('Is', 1.4e-14):.6g} BF={mp.get('bf', 200):.6g} BR={mp.get('br', 4):.6g}{_vafs} NF={mp.get('nf', 1):.6g}{_ex})"
             lines.append(f"Q{i} {p[1]} {p[0]} {p[2]} {nm}")       # c b e  (pins: B,C,E)
         elif t == 'M' and need(3):
             mp, note = resolve_model(c, 'M', part, part_models.get(part)); nm = f"M_{i}"
             kind = 'PMOS' if str(mp.get('pol', 'N')).upper().startswith('P') else 'NMOS'
             vto = (-1 if kind == 'PMOS' else 1) * float(mp.get('vth', 2.5))
-            models[nm] = f".model {nm} {kind}(LEVEL=1 VTO={vto:.6g} KP={mp.get('kp', 2.0):.6g} LAMBDA={mp.get('lambda', 0.01):.6g})"
+            _ex = ''.join(f" {nm2}={mp[k]:.6g}" for k, nm2 in (('rd', 'RD'), ('rs', 'RS'), ('cgs', 'CGSO'), ('cgd', 'CGDO'), ('cbd', 'CBD')) if mp.get(k))
+            models[nm] = f".model {nm} {kind}(LEVEL=1 VTO={vto:.6g} KP={mp.get('kp', 2.0):.6g} LAMBDA={mp.get('lambda', 0.01):.6g}{_ex})"
             lines.append(f"M{i} {p[1]} {p[0]} {p[2]} {p[2]} {nm}")  # d g s b  (pins: G,D,S)
         elif t == 'OP' and need(3):
-            lines.append(f"E{i} {p[2]} 0 {p[0]} {p[1]} 1e5   ; op-amp (rails ±13.5V ignored in this export)")
+            from solver import ProSpiceBDF2Solver as _S
+            _el = {k: _num(c.get(k)) for k in ('gain', 'vsat', 'vpos', 'vneg') if c.get(k) not in (None, '')}
+            A, hi, lo = _S._op_rails(None, _el); mid, half = (hi + lo) / 2, (hi - lo) / 2
+            lines.append(f"B{i} {p[2]} 0 V={mid:.6g}+{half:.6g}*tanh(({A:.6g}*(V({p[0]})-V({p[1]}))-({mid:.6g}))/{half:.6g})   ; op-amp: نفس نموذج المحاكي (كسب {A:g}، خرج {lo:g}..{hi:g}V)")
         elif t == 'TRF' and need(4):
             n_t = _num(c.get('ratio', val), 0.055) or 0.055; lp = 10.0; ls = lp * n_t * n_t
             lines += [f"L{i}p {p[0]} {p[1]} {_fmt(lp)}", f"L{i}s {p[2]} {p[3]} {ls:.6g}", f"K{i} L{i}p L{i}s 0.9999",

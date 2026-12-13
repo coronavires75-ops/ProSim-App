@@ -33,7 +33,7 @@ chk('LED Vf ~1.85-1.95 @~20mA',vled,1.9,0.05)
 # --- BJT CE exact solve of KCL with same equations
 Isq,bf,br,vaf=1.4e-14,200.0,4.0,100.0
 def bjt(vb,vc):
-    vbe=vb; vbc=vb-vc; eF=math.exp(vbe/VT); eR=math.exp(vbc/VT); icc=Isq*(eF-eR); qb=1+(vbe-vbc)/vaf
+    vbe=vb; vbc=vb-vc; eF=math.exp(vbe/VT); eR=math.exp(vbc/VT); icc=Isq*(eF-eR); qb=1-vbc/vaf   # SPICE Gummel-Poon (q1 = 1/(1 - Vbc/VAF))
     Ic=icc*qb-(Isq/br)*(eR-1); Ib=(Isq/bf)*(eF-1)+(Isq/br)*(eR-1); return Ib,Ic
 def solve_bjt():
     def fb(vb):
@@ -42,14 +42,14 @@ def solve_bjt():
         vc=bis(fc,-1,12); return (12-vb)/100e3 - bjt(vb,vc)[0], vc
     vb=bis(lambda x: fb(x)[0],0.3,0.9); return vb, fb(vb)[1]
 vbx,vcx=solve_bjt()
-r=sim(3,[V(1,[1,0],12),R(2,[1,2],'100k'),R(3,[1,3],'470'),dict(id=4,type='Q',part='2N2222',pins=[2,3,0],pol='NPN',bf=200,Is=1.4e-14,br=4.0,vaf=100.0)])
+r=sim(3,[V(1,[1,0],12),R(2,[1,2],'100k'),R(3,[1,3],'470'),dict(id=4,type='Q',part='NPN-IDEAL',pins=[2,3,0],pol='NPN',bf=200,Is=1.4e-14,br=4.0,vaf=100.0)])
 print('   BJT Vb/Vc sim',round(r['voltages'][1][-1],4),round(r['voltages'][2][-1],4),' exact',round(vbx,4),round(vcx,4))
 chk('BJT Vbe',r['voltages'][1][-1],vbx,0.01); chk('BJT Vc',r['voltages'][2][-1],vcx,0.01)
 # --- BJT saturation: Rb=10k -> hard saturation, Vce(sat) ~0.1-0.2
-r=sim(3,[V(1,[1,0],12),R(2,[1,2],'10k'),R(3,[1,3],'470'),dict(id=4,type='Q',part='2N2222',pins=[2,3,0],pol='NPN',bf=200,Is=1.4e-14,br=4.0,vaf=100.0)]); print('   BJT saturated Vce=',round(r['voltages'][2][-1],3))
+r=sim(3,[V(1,[1,0],12),R(2,[1,2],'10k'),R(3,[1,3],'470'),dict(id=4,type='Q',part='NPN-IDEAL',pins=[2,3,0],pol='NPN',bf=200,Is=1.4e-14,br=4.0,vaf=100.0)]); print('   BJT saturated Vce=',round(r['voltages'][2][-1],3))
 chk('BJT Vce(sat) in 0.02..0.3',r['voltages'][2][-1],0.15,0.9)
 # --- PNP mirror: emitter at 12V
-r=sim(3,[V(1,[1,0],12),R(2,[2,0],'100k'),R(3,[3,0],'470'),dict(id=4,type='Q',part='2N2907',pins=[2,3,1],pol='PNP',bf=200,Is=1.4e-14,br=4.0,vaf=100.0)]); print('   PNP Vc=',round(r['voltages'][2][-1],3),'(≈ 12-1.23=10.77 expected mirror: Vc≈10.77)')
+r=sim(3,[V(1,[1,0],12),R(2,[2,0],'100k'),R(3,[3,0],'470'),dict(id=4,type='Q',part='PNP-IDEAL',pins=[2,3,1],pol='PNP',bf=200,Is=1.4e-14,br=4.0,vaf=100.0)]); print('   PNP Vc=',round(r['voltages'][2][-1],3),'(≈ 12-1.23=10.77 expected mirror: Vc≈10.77)')
 chk('PNP Vc mirror of NPN',r['voltages'][2][-1],12-vcx+0.0 if False else 12-(12-vcx)*0+ (12-vcx)*0 + (12-vcx) if False else 12-vcx if False else (12-vcx),0.02) if False else None
 # --- MOSFET NMOS triode: Vgs=5 (vth 2.5,kp 2,lam .01) Vdd 12, Rd 100  
 vth,kp,lam=2.5,2.0,0.01

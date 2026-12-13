@@ -35,7 +35,7 @@ r,_=sim(2,comps,0.06); y=tail(r,2,0.3); print('   halfwave Vpk=',round(float(y.m
 comps=[V(1,[1,0],val=12),R(2,[1,2],'470'),dict(id=3,type='Z',part='1N4733',pins=[0,2],val=5.1)]
 r,_=sim(2,comps,0.001); print('   zener node=',round(last(r,2),3)); check('zener 5.1V',last(r,2),5.1,0.05)
 # 8 BJT CE: Vcc=12, Rb=100k to base from 12 -> Ib=(12-0.7)/100k=113uA ; beta=200 -> Ic=22.6mA ; Rc=470 -> Vc=12-10.6=1.37 (saturating? Vce=1.37 ok active)
-comps=[V(1,[1,0],val=12),R(2,[1,2],'100k'),R(3,[1,3],'470'),dict(id=4,type='Q',part='2N2222',pins=[2,3,0],pol='NPN',bf=200,Is=1.4e-14,br=4.0,vaf=100.0)]
+comps=[V(1,[1,0],val=12),R(2,[1,2],'100k'),R(3,[1,3],'470'),dict(id=4,type='Q',part='NPN-IDEAL',pins=[2,3,0],pol='NPN',bf=200,Is=1.4e-14,br=4.0,vaf=100.0)]
 r,_=sim(3,comps,0.001); print('   BJT Vb=',round(last(r,2),3),'Vc=',round(last(r,3),3)); check('BJT Vc (beta=200) ~1.4V',last(r,3),1.37,0.25)
 # 9 inverting opamp gain -10: Vin 0.5V, Rin 1k, Rf 10k
 comps=[V(1,[1,0],val=0.5),R(2,[1,2],'1k'),R(3,[2,3],'10k'),dict(id=4,type='OP',part='LM741',pins=[0,2,3])]

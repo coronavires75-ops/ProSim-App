@@ -110,7 +110,7 @@
     const d = { format: 'prosim-project', version: 2, savedAt: new Date().toISOString(), components, wires, probes, nextId, tStop: tStopVal, view, viewMode };
     download('prosim_circuit.json', new Blob([JSON.stringify(d, null, 1)], { type: 'application/json' })); lastSaved = snap(); setStatus('💾 تم حفظ الدائرة (prosim_circuit.json)');
   };
-  window.loadProjectText = function (text, name) {
+  window.loadProjectText = function (text, name, opts) {
     let d; try { d = JSON.parse(text); } catch (e) { setStatus('❌ الملف ليس JSON صالحاً', true); return false; }
     if (!d || !Array.isArray(d.components) || !Array.isArray(d.wires)) { setStatus('❌ الملف ليس مشروع ProSim صالح', true); return false; }
     const comps = d.components.filter(c => c && typeof c.id === 'number' && typeof c.type === 'string' && isFinite(c.x) && isFinite(c.y));
@@ -119,7 +119,7 @@
     if (d.tStop > 0) tStopVal = d.tStop; simData = null; nodeVoltagesLast = {}; window.__dtHint = undefined; deselectAll(); fitCircuit();
     const dropped = (d.components.length - comps.length) + (d.wires.length - ws.length); lastSaved = snap();
     setStatus(`📂 تم فتح ${name || 'المشروع'}: ${comps.length} قطعة، ${ws.length} سلك` + (dropped ? ` (تم تجاهل ${dropped} عنصر تالف)` : ''), false);
-    if (comps.length && comps.some(c => c.type === 'GND')) runSim(true); return true;
+    if (!(opts && opts.noRun) && comps.length && comps.some(c => c.type === 'GND')) runSim(true); return true;
   };
   window.openProject = function () { const i = document.createElement('input'); i.type = 'file'; i.accept = '.json,.prosim,application/json'; i.onchange = () => { const f = i.files[0]; if (f) f.text().then(t => loadProjectText(t, f.name)); }; i.click(); };
   window.newProject = function () { if (components.length && !confirm('مسح الدائرة الحالية وبدء مشروع جديد؟ (يمكنك التراجع بـ Ctrl+Z)')) return; clearAll(); };
@@ -194,7 +194,7 @@
     const ref = $('isisBtn'); if (ref && !$('fileMenuBtn')) {
       const b = document.createElement('button'); b.className = 'btn'; b.id = 'fileMenuBtn'; b.textContent = '📁 ملف'; b.title = 'حفظ / فتح / تصدير';
       const menu = document.createElement('div'); menu.id = 'fileMenu'; menu.style.cssText = 'display:none;position:fixed;z-index:9400;top:50px;background:#0f172a;border:1px solid #334155;border-radius:10px;padding:4px;min-width:210px;box-shadow:0 10px 30px #000a;direction:rtl';
-      const items = [['💾 حفظ المشروع (Ctrl+S)', 'saveProject()'], ['📂 فتح مشروع (Ctrl+O)', 'openProject()'], ['🆕 مشروع جديد', 'newProject()'], ['⬇ تصدير SPICE .cir (Ctrl+E)', 'exportSpice()'], ['🖼 تصدير صورة PNG (Ctrl+P)', 'exportPNG()'], ['⌨ الاختصارات (?)', 'showHelp()']];
+      const items = [['💾 حفظ المشروع (Ctrl+S)', 'saveProject()'], ['📂 فتح مشروع (Ctrl+O)', 'openProject()'], ['🆕 مشروع جديد', 'newProject()'], ['⬇ تصدير SPICE .cir (Ctrl+E)', 'exportSpice()'], ['🖼 تصدير صورة PNG (Ctrl+P)', 'exportPNG()'], ['📷 رسمة بخط اليد → دائرة', 'openSketchImport()'], ['⌨ الاختصارات (?)', 'showHelp()']];
       menu.innerHTML = items.map(([t, f]) => `<button class="btn" style="display:block;width:100%;text-align:right;margin:2px 0" onclick="${f};document.getElementById('fileMenu').style.display='none'">${t}</button>`).join('');
       document.body.appendChild(menu);
       b.onclick = ev => { ev.stopPropagation(); const r = b.getBoundingClientRect(); menu.style.left = Math.max(4, Math.min(innerWidth - 220, r.left)) + 'px'; menu.style.display = menu.style.display === 'none' ? 'block' : 'none'; };

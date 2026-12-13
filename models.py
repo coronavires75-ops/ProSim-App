@@ -36,7 +36,9 @@ def parse_model_text(text):
     return name, kind, params
 
 # ---- ما يفهمه الـ solver من كل نوع، وما يُتجاهل (يُسجَّل كتحذير شفاف للمستخدم) ----
-_USED = {'D': {'is', 'n', 'rs', 'bv'}, 'NPN': {'is', 'bf', 'br', 'vaf', 'va', 'nf'}, 'PNP': {'is', 'bf', 'br', 'vaf', 'va', 'nf'}, 'NMOS': {'vto', 'kp', 'lambda', 'w', 'l', 'level'}, 'PMOS': {'vto', 'kp', 'lambda', 'w', 'l', 'level'}}
+_BJT_USED = {'is', 'bf', 'br', 'vaf', 'va', 'nf', 'ikf', 'rb', 'rc', 're', 'cje', 'vje', 'pe', 'mje', 'me', 'cjc', 'vjc', 'pc', 'mjc', 'mc', 'tf', 'tr', 'fc'}
+_MOS_USED = {'vto', 'kp', 'lambda', 'w', 'l', 'level', 'rd', 'rs', 'cgso', 'cgdo', 'cbd', 'cbs', 'pb', 'mj', 'fc'}
+_USED = {'D': {'is', 'n', 'rs', 'bv', 'cjo', 'cj0', 'vj', 'm', 'tt', 'fc'}, 'NPN': _BJT_USED, 'PNP': _BJT_USED, 'NMOS': _MOS_USED, 'PMOS': _MOS_USED}
 _IGNORED_NOTE = {'cjo': 'سعة الوصلة', 'cje': 'سعة الوصلة', 'cjc': 'سعة الوصلة', 'tt': 'زمن العبور', 'tf': 'زمن العبور', 'tr': 'زمن العبور', 'rb': 'مقاومة طفيلية', 'rc': 'مقاومة طفيلية', 're': 'مقاومة طفيلية',
                  'ikf': 'تقليل β عند التيار العالي', 'ise': 'تسريب الوصلة', 'ne': 'تسريب الوصلة', 'vj': 'سعة', 'm': 'سعة', 'xti': 'حرارة', 'eg': 'حرارة', 'ibv': 'تيار الانهيار', 'cgso': 'سعات', 'cgdo': 'سعات', 'rd': 'مقاومة طفيلية', 'rs_mos': 'مقاومة طفيلية', 'gamma': 'تأثير الجسم', 'phi': 'تأثير الجسم'}
 
@@ -52,6 +54,8 @@ def from_model(kind, params):
         if 'n' in params: p['n'] = params['n']
         if 'rs' in params: p['rs'] = params['rs']
         if 'bv' in params: p['bv'] = params['bv']
+        for a, b in (('cjo', 'cjo'), ('cj0', 'cjo'), ('vj', 'vj'), ('m', 'mj'), ('tt', 'tt'), ('fc', 'fc')):
+            if a in params: p[b] = params[a]
     elif kind in ('NPN', 'PNP'):
         p['pol'] = kind
         if 'is' in params: p['Is'] = params['is']
@@ -59,13 +63,21 @@ def from_model(kind, params):
         if 'br' in params: p['br'] = params['br']
         if 'vaf' in params or 'va' in params: p['vaf'] = params.get('vaf', params.get('va'))
         if 'nf' in params: p['nf'] = params['nf']
+        for a, b in (('ikf', 'ikf'), ('rb', 'rb'), ('rc', 'rc'), ('re', 're'), ('cje', 'cje'), ('vje', 'vje'), ('pe', 'vje'), ('mje', 'mje'), ('me', 'mje'),
+                     ('cjc', 'cjc'), ('vjc', 'vjc'), ('pc', 'vjc'), ('mjc', 'mjc'), ('mc', 'mjc'), ('tf', 'tf'), ('tr', 'tr'), ('fc', 'fc')):
+            if a in params: p[b] = params[a]
     else:
         p['pol'] = 'N' if kind == 'NMOS' else 'P'
-        if 'vto' in params: p['vth'] = abs(params['vto'])
+        if 'vto' in params: p['vth'] = params['vto'] if kind == 'NMOS' else -params['vto']   # بإشارتها: سالبة لـ depletion (مثل SPICE)
         kp = params.get('kp', 2e-5 if 'kp' not in params else None)
         if 'w' in params and 'l' in params and params['l'] > 0: kp = kp * params['w'] / params['l']
         if kp is not None: p['kp'] = kp
         if 'lambda' in params: p['lambda'] = params['lambda']
+        _w = params.get('w', 1.0) if 'w' in params else 1.0
+        for a in ('rd', 'rs', 'cbd', 'cbs', 'pb', 'mj', 'fc'):
+            if a in params: p[a] = params[a]
+        if 'cgso' in params: p['cgs'] = params['cgso'] * _w
+        if 'cgdo' in params: p['cgd'] = params['cgdo'] * _w
         if params.get('level', 1) not in (1, 0): ignored.append(f"LEVEL={int(params['level'])} (يُحاكى كـ Level-1)")
     return p, ignored
 
@@ -79,8 +91,8 @@ def _add(names, kind, params, src, **extra):
         LIB[nm.upper()] = {'kind': kind, 'p': dict(params, **extra), 'src': src}
 
 for nm, bv in (('1N4001', 50), ('1N4002', 100), ('1N4003', 200), ('1N4004', 400), ('1N4005', 600), ('1N4006', 800), ('1N4007', 1000)):
-    _add(nm, 'D', {'Is': 76.9e-12, 'n': 1.45, 'rs': 0.042}, 'typical', bv=bv)
-_add('1N4148 1N914 1N4448 1N4150', 'D', {'Is': 2.52e-9, 'n': 1.752, 'rs': 0.568}, 'typical', bv=100)
+    _add(nm, 'D', {'Is': 76.9e-12, 'n': 1.45, 'rs': 0.042, 'cjo': 26.5e-12, 'mj': 0.333, 'tt': 4.32e-6}, 'typical', bv=bv)
+_add('1N4148 1N914 1N4448 1N4150', 'D', {'Is': 2.52e-9, 'n': 1.752, 'rs': 0.568, 'cjo': 4e-12, 'mj': 0.333, 'vj': 0.5, 'tt': 11.54e-9}, 'typical', bv=100)
 for nm in '1N5400 1N5401 1N5402 1N5404 1N5406 1N5407 1N5408'.split(): _add(nm, 'D', _fit_diode(0.9, 3.0, 1.5, 0.01), 'fit', bv=1000)
 _add('1N5817', 'D', _fit_diode(0.38, 1.0, 1.1, 0.04), 'fit', bv=20); _add('1N5818', 'D', _fit_diode(0.42, 1.0, 1.1, 0.04), 'fit', bv=30)
 _add('1N5819 SS14 SS34 SB140', 'D', _fit_diode(0.45, 1.0, 1.1, 0.04), 'fit', bv=40); _add('1N5822 SB340 SS36', 'D', _fit_diode(0.45, 3.0, 1.1, 0.02), 'fit', bv=40)
@@ -88,9 +100,12 @@ _add('BAT54 BAT85 BAT46', 'D', _fit_diode(0.40, 0.01, 1.05, 3.0), 'fit', bv=30)
 _add('UF4007 UF4004 UF4001', 'D', _fit_diode(1.3, 1.0, 1.8, 0.05), 'fit', bv=1000); _add('FR107 FR104 FR101', 'D', _fit_diode(1.1, 1.0, 1.6, 0.05), 'fit', bv=1000)
 _add('BY255 BY399', 'D', _fit_diode(1.1, 3.0, 1.7, 0.02), 'fit', bv=1300)
 # BJT (PSpice-style typical sets)
-_add('2N2222 2N2222A PN2222 P2N2222A', 'NPN', {'Is': 14.34e-15, 'bf': 255.9, 'br': 6.092, 'vaf': 74.03}, 'typical')
-_add('2N3904 MMBT3904', 'NPN', {'Is': 6.734e-15, 'bf': 416.4, 'br': 0.7371, 'vaf': 74.03}, 'typical')
-_add('2N3906 MMBT3906', 'PNP', {'Is': 1.41e-15, 'bf': 180.7, 'br': 4.977, 'vaf': 18.7}, 'typical')
+_add('2N2222 2N2222A PN2222 P2N2222A', 'NPN', {'Is': 14.34e-15, 'bf': 255.9, 'br': 6.092, 'vaf': 74.03, 'ikf': 0.2847, 'rb': 10.0, 'rc': 1.0,
+      'cje': 22.01e-12, 'mje': 0.377, 'vje': 0.75, 'cjc': 7.306e-12, 'mjc': 0.3416, 'vjc': 0.75, 'tf': 411.1e-12, 'tr': 46.91e-9}, 'typical')
+_add('2N3904 MMBT3904', 'NPN', {'Is': 6.734e-15, 'bf': 416.4, 'br': 0.7371, 'vaf': 74.03, 'ikf': 66.78e-3, 'rb': 10.0, 'rc': 1.0,
+      'cje': 4.493e-12, 'mje': 0.2593, 'vje': 0.75, 'cjc': 3.638e-12, 'mjc': 0.3085, 'vjc': 0.75, 'tf': 301.2e-12, 'tr': 239.5e-9}, 'typical')
+_add('2N3906 MMBT3906', 'PNP', {'Is': 1.41e-15, 'bf': 180.7, 'br': 4.977, 'vaf': 18.7, 'ikf': 80e-3, 'rb': 10.0, 'rc': 2.5,
+      'cje': 8.063e-12, 'mje': 0.3677, 'vje': 0.75, 'cjc': 9.728e-12, 'mjc': 0.5776, 'vjc': 0.75, 'tf': 179.3e-12, 'tr': 33.42e-9}, 'typical')
 _add('BC547 BC547B BC548 BC549', 'NPN', {'Is': 7.0e-15, 'bf': 375.0, 'br': 4.0, 'vaf': 74.0}, 'typical')
 _add('BC557 BC557B BC558 BC559', 'PNP', {'Is': 3.0e-14, 'bf': 300.0, 'br': 4.0, 'vaf': 52.0}, 'typical')
 _add('2N2907 2N2907A', 'PNP', {'Is': 1.1e-14, 'bf': 200.0, 'br': 4.0, 'vaf': 50.0}, 'typical')
@@ -105,6 +120,9 @@ def zener_rz(vz):
 
 # النماذج العامة عند غياب أي معلومة
 GENERIC = {'D': {'Is': 2.55e-9, 'n': 1.75, 'rs': 0.05}, 'Q': {'Is': 1.4e-14, 'bf': 200.0, 'br': 4.0, 'vaf': 100.0}, 'M': {'vth': 2.5, 'kp': 2.0, 'lambda': 0.01}}
+# قيم SPICE الافتراضية الرسمية: تُستخدم لما المستخدم يلصق .MODEL ناقص باراميتر (مثل ngspice/PSpice/Proteus بالظبط)
+# BJT: IS=1e-16 BF=100 BR=1 VAF=∞ NF=1 ؛ Diode: IS=1e-14 N=1 RS=0 BV=∞ ؛ MOSFET L1: VTO=0 KP=2e-5 LAMBDA=0
+SPICE_DEFAULT = {'D': {'Is': 1e-14, 'n': 1.0, 'rs': 0.0}, 'Q': {'Is': 1e-16, 'bf': 100.0, 'br': 1.0, 'vaf': float('inf'), 'nf': 1.0}, 'M': {'vth': 0.0, 'kp': 2e-5, 'lambda': 0.0}}
 
 def _num(v):
     try:
@@ -112,7 +130,7 @@ def _num(v):
         return spice_num(v) if isinstance(v, str) else float(v)
     except Exception: return None
 
-_EXPLICIT = {'D': ('Is', 'n', 'rs', 'bv'), 'Q': ('Is', 'bf', 'br', 'vaf', 'nf'), 'M': ('vth', 'kp', 'lambda'), 'LED': ('vf', 'Is', 'n', 'rs'), 'Z': ('rz',)}
+_EXPLICIT = {'D': ('Is', 'n', 'rs', 'bv', 'cjo', 'tt'), 'Q': ('Is', 'bf', 'br', 'vaf', 'nf', 'ikf', 'rb', 'rc', 're', 'cje', 'cjc', 'tf'), 'M': ('vth', 'kp', 'lambda'), 'LED': ('vf', 'Is', 'n', 'rs'), 'Z': ('rz',)}
 
 def resolve(comp, ctype, part, legacy):
     """يرجع (params, note). legacy = قيمة PART_MODELS القديمة (أو None)"""
@@ -142,6 +160,7 @@ def resolve(comp, ctype, part, legacy):
         elif ctype == 'Z': base = {'val': float(legacy)}
         note['source'] = 'library-legacy'
     g = GENERIC.get(ctype if ctype in GENERIC else ('D' if ctype in ('LED', 'Z') else ctype), {})
+    if note['source'] == 'user-model' and ctype in SPICE_DEFAULT: g = SPICE_DEFAULT[ctype]
     out = dict(g) if ctype in GENERIC else {}
     out.update(base)
     for k in _EXPLICIT.get(ctype, ()):
