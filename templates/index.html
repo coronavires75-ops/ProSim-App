@@ -1207,7 +1207,7 @@ function loadDemo(name) {
   if (!name) return;
   components = []; wires = []; probes = []; deselectAll();
   if (name === 'motor_overload_project') {
-    tStopVal = 0.8;
+    tStopVal = 0.6;
     // الدائرة الكاملة المطابقة لمشروعك:
     // مصدر متردد 220V 50Hz -> تاب ترانسفورمر 12V-0-12V (TRF_CT) -> دايودين 1N4007 (تقويم موجة كاملة)
     // -> ثايرستور SCR (BT151) للتحكم في سرعة الماتور -> ماتور DC + دايود حماية 1N4007

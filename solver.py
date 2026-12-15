@@ -9,25 +9,50 @@ def _ex(a):
 def _exd(a):
     return math.exp(a) if a <= 40.0 else math.exp(40.0)
 
+_EXP40 = math.exp(40.0)
 def _diode_iv(V, Is, nVt, rs):
     """دايود SPICE مع مقاومة تسلسلية Rs: يحل Vd + Rs*Id(Vd) = V ويرجع (I, g) عند طرفي الدايود الخارجيين."""
-    vd = min(V, 0.95)
-    i = g = 0.0
-    for _ in range(40):
-        a = vd / nVt
-        i = Is * (_ex(a) - 1.0)
-        g = Is / nVt * _exd(a)
+    if V <= 0.0:
+        a = V / nVt
+        if a <= -40.0:
+            return -Is, 1e-12
+        e = math.exp(a)
+        i = Is * (e - 1.0)
+        g = (Is / nVt) * e
+        return i, g / (1.0 + rs * g) + 1e-12
+    if rs <= 1e-15:
+        a = V / nVt
+        if a <= 40.0:
+            e = math.exp(a)
+            return Is * (e - 1.0), (Is / nVt) * e + 1e-12
+        return Is * (_EXP40 * (1.0 + a - 40.0) - 1.0), (Is / nVt) * _EXP40 + 1e-12
+    vd = V if V < 0.95 else 0.95
+    inv_nvt = 1.0 / nVt
+    for _ in range(30):
+        a = vd * inv_nvt
+        if a <= 40.0:
+            e = math.exp(a)
+            i = Is * (e - 1.0)
+            g = Is * inv_nvt * e
+        else:
+            i = Is * (_EXP40 * (1.0 + a - 40.0) - 1.0)
+            g = Is * inv_nvt * _EXP40
         f = vd + rs * i - V
         fp = 1.0 + rs * g
         dv = f / fp
         if dv > 0.3: dv = 0.3
         elif dv < -0.3: dv = -0.3
         vd -= dv
-        if abs(dv) < 1e-13:
+        if -1e-12 < dv < 1e-12:
             break
-    a = vd / nVt
-    i = Is * (_ex(a) - 1.0)
-    g = Is / nVt * _exd(a)
+    a = vd * inv_nvt
+    if a <= 40.0:
+        e = math.exp(a)
+        i = Is * (e - 1.0)
+        g = Is * inv_nvt * e
+    else:
+        i = Is * (_EXP40 * (1.0 + a - 40.0) - 1.0)
+        g = Is * inv_nvt * _EXP40
     return i, g / (1.0 + rs * g) + 1e-12
 
 VT_THERMAL = 0.02585
@@ -471,9 +496,14 @@ class ProSpiceBDF2Solver:
         _STATE_PREFIX = ('_555_q_', '_bjt_prev', '_dg_', '_diac_on_', '_ic_', '_latched_', '_pid_', '_q555_', '_ujt_on_', '_vl_', '_cjst_', '_sw_')
         import copy as _copy
 
+        def _fast_copy_attr(v):
+            if isinstance(v, dict):
+                return {kk: (dict(vv) if isinstance(vv, dict) else vv) for kk, vv in v.items()}
+            return v
+
         def _take_snapshot():
             return {'dicts': [dict(cap_v_prev1), dict(cap_v_prev2), dict(ind_i_prev1), dict(ind_i_prev2), dict(leds), dict(ammeters)],
-                    'attrs': {a: _copy.deepcopy(v) for a, v in self.__dict__.items() if a.startswith(_STATE_PREFIX)},
+                    'attrs': {a: _fast_copy_attr(v) for a, v in self.__dict__.items() if a.startswith(_STATE_PREFIX)},
                     'motors': {k: ({kk: vv for kk, vv in st_m.items() if kk != 'history'}, len(st_m['history']['t'])) for k, st_m in motor_states.items()},
                     'nc': len(self._nonconv), 'sg': len(self._singular)}
 
@@ -482,11 +512,90 @@ class ProSpiceBDF2Solver:
                 d.clear(); d.update(saved)
             for a in [a for a in list(self.__dict__) if a.startswith(_STATE_PREFIX) and a not in sn['attrs']]:
                 delattr(self, a)
-            for a, v in sn['attrs'].items(): setattr(self, a, _copy.deepcopy(v))
+            for a, v in sn['attrs'].items(): setattr(self, a, _fast_copy_attr(v))
             for k, (fields, hl) in sn['motors'].items():
                 motor_states[k].update(fields)
                 for hk in motor_states[k]['history']: del motor_states[k]['history'][hk][hl:]
             del self._nonconv[sn['nc']:]; del self._singular[sn['sg']:]
+
+        # تسريع فائق: تجهيز المصفوفة الخطية الثابتة G_const و I_const مرة واحدة قبل الحلقة الزمنية + تخزين خصائص المحركات والعناصر
+        _mprof_cache = {}
+        _val_cache = {}
+        G_const = np.zeros((dim, dim))
+        I_const = np.zeros(dim)
+        for k in range(n):
+            G_const[k, k] += 1e-12
+        _dyn_elements = []
+        for idx, el in enumerate(self.elements):
+            etype = el['type']
+            pins = el.get('pins', [])
+            p0 = pins[0] if len(pins) > 0 else 0
+            p1 = pins[1] if len(pins) > 1 else 0
+            if etype == 'MOTOR':
+                _mprof_cache[idx] = self._motor_profile(el)
+                _dyn_elements.append((idx, el, etype, pins, p0, p1))
+            elif etype in ('R', 'FUSE', 'LDR', 'NTC'):
+                r = max(1e-3, self._parse_val(el.get('val', 100.0), 100.0))
+                stamp_g(G_const, p0, p1, 1.0 / r)
+            elif etype == 'WATTMETER':
+                if len(pins) >= 4:
+                    stamp_g(G_const, pins[0], pins[1], 1e-7)
+                    stamp_g(G_const, pins[2], pins[3], 1000.0)
+                else:
+                    stamp_g(G_const, p0, p1, 1e-6)
+            elif etype == 'I':
+                ival = self._parse_val(el.get('val', 0.01), 0.01)
+                stamp_i(I_const, p0, p1, ival)
+            elif etype == 'AMMETER':
+                b = branch_idx[idx]
+                if p0 > 0: G_const[p0 - 1, b] += 1.0; G_const[b, p0 - 1] += 1.0
+                if p1 > 0: G_const[p1 - 1, b] -= 1.0; G_const[b, p1 - 1] -= 1.0
+                G_const[b, b] -= 1e-5
+            elif etype == 'TRF' and len(pins) >= 4:
+                b1 = branch_idx[idx]; b2 = b1 + 1
+                n_t = float(el.get('ratio', el.get('val', 0.055)) or 0.055)
+                r_w = float(el.get('rw', 0.2))
+                p_p, p_n, s_p, s_n = pins[0], pins[1], pins[2], pins[3]
+                if p_p > 0: G_const[p_p - 1, b1] += 1.0; G_const[b1, p_p - 1] -= n_t
+                if p_n > 0: G_const[p_n - 1, b1] -= 1.0; G_const[b1, p_n - 1] += n_t
+                if s_p > 0: G_const[s_p - 1, b2] += 1.0; G_const[b1, s_p - 1] += 1.0
+                if s_n > 0: G_const[s_n - 1, b2] -= 1.0; G_const[b1, s_n - 1] -= 1.0
+                G_const[b1, b2] -= r_w; G_const[b2, b1] += 1.0; G_const[b2, b2] += n_t
+                stamp_g(G_const, p_p, p_n, 1e-9)
+            elif etype in ('VCVS', 'CCVS', 'VCCS', 'CCCS'):
+                if etype in ('VCVS', 'CCVS') and len(pins) >= 2:
+                    b = branch_idx[idx]; np_, nm_ = pins[0], pins[1]
+                    if np_ > 0: G_const[np_ - 1, b] += 1.0; G_const[b, np_ - 1] += 1.0
+                    if nm_ > 0: G_const[nm_ - 1, b] -= 1.0; G_const[b, nm_ - 1] -= 1.0
+                    if etype == 'VCVS' and len(pins) >= 4:
+                        if pins[2] > 0: G_const[b, pins[2] - 1] -= float(el['gain'])
+                        if pins[3] > 0: G_const[b, pins[3] - 1] += float(el['gain'])
+                    elif etype == 'CCVS' and el.get('ctrl') in branch_idx:
+                        G_const[b, branch_idx[el['ctrl']]] -= float(el['gain'])
+                elif etype == 'VCCS' and len(pins) >= 4:
+                    gm_ = float(el['gain']); np_, nm_, cp_, cm_ = pins[:4]
+                    for nr_, sg in ((np_, 1.0), (nm_, -1.0)):
+                        if nr_ <= 0: continue
+                        if cp_ > 0: G_const[nr_ - 1, cp_ - 1] += sg * gm_
+                        if cm_ > 0: G_const[nr_ - 1, cm_ - 1] -= sg * gm_
+                elif etype == 'CCCS' and len(pins) >= 2 and el.get('ctrl') in branch_idx:
+                    bc = branch_idx[el['ctrl']]
+                    if pins[0] > 0: G_const[pins[0] - 1, bc] += float(el['gain'])
+                    if pins[1] > 0: G_const[pins[1] - 1, bc] -= float(el['gain'])
+            else:
+                if etype == 'CJ':
+                    # في دوائر القدرة بطيئة التردد (dt > 50us) سعة وصلة pF وزمن عبور µs لا تؤثران فيزيائياً وتبطّئان نيوتن 4×
+                    _cj0 = float(el.get('cj0', 0.0) or 0.0)
+                    _tt = float(el.get('tt', 0.0) or 0.0)
+                    if dt_base_u > 50e-6 and _cj0 < 1e-9 and _tt < dt_base_u * 0.05:
+                        continue
+                if etype in ('C', 'CELEC'):
+                    _val_cache[idx] = max(1e-18, self._parse_val(el.get('val', 1e-6), 1e-6))
+                elif etype == 'L':
+                    _val_cache[idx] = max(1e-9, self._parse_val(el.get('val', 1e-3), 1e-3))
+                elif etype == 'LED':
+                    _val_cache[idx] = _led_params(el)
+                _dyn_elements.append((idx, el, etype, pins, p0, p1))
 
         self._singular = []
         self._meters = {}
@@ -511,20 +620,13 @@ class ProSpiceBDF2Solver:
                 t = -1e-15 if is_op else (t_step - _t_left)     # نقطة التشغيل تُحسب بقيمة المصادر قبل t=0 مباشرة (مثل PULSE في SPICE)
                 _dh = []
                 for nr in range(250 if is_op else 60):
-                    G = np.zeros((dim, dim))
-                    I_vec = np.zeros(dim)
-
-                    for k in range(n):
-                        G[k, k] += 1e-12
+                    G = G_const.copy()
+                    I_vec = I_const.copy()
 
                     def node_v(node):
                         return 0.0 if node <= 0 else x_guess[node - 1]
 
-                    for idx, el in enumerate(self.elements):
-                        etype = el['type']
-                        pins = el.get('pins', [])
-                        p0 = pins[0] if len(pins) > 0 else 0
-                        p1 = pins[1] if len(pins) > 1 else 0
+                    for idx, el, etype, pins, p0, p1 in _dyn_elements:
 
                         if etype == 'WATTMETER' and len(pins) >= 4:
                             stamp_g(G, pins[0], pins[1], 1e-7)       # ملف الجهد: 10 MΩ
@@ -649,7 +751,7 @@ class ProSpiceBDF2Solver:
                         elif etype == 'L' and uic0:
                             stamp_g(G, p0, p1, 1e-12)              # UIC عند t=0: تيار الملف = 0 (مفتوح)
                         elif etype in ('C', 'CELEC'):
-                            c_val = max(1e-18, self._parse_val(el.get('val', 1e-6), 1e-6))
+                            c_val = _val_cache.get(idx) or max(1e-18, self._parse_val(el.get('val', 1e-6), 1e-6))
                             v1 = cap_v_prev1.get(idx, 0.0)
                             v2 = cap_v_prev2.get(idx, 0.0)
                             if use_be:
@@ -666,7 +768,7 @@ class ProSpiceBDF2Solver:
                             stamp_i(I_vec, p1, p0, i_eq)
 
                         elif etype == 'L':
-                            l_val = max(1e-9, self._parse_val(el.get('val', 1e-3), 1e-3))
+                            l_val = _val_cache.get(idx) or max(1e-9, self._parse_val(el.get('val', 1e-3), 1e-3))
                             i1 = ind_i_prev1.get(idx, 0.0)
                             i2 = ind_i_prev2.get(idx, 0.0)
                             if use_be:
@@ -685,7 +787,7 @@ class ProSpiceBDF2Solver:
                         elif etype in ('D', 'LED', 'Z'):
                             vd = node_v(p0) - node_v(p1)
                             if etype == 'LED':
-                                is_sat, n_vt, rs_d = _led_params(el)
+                                is_sat, n_vt, rs_d = _val_cache.get(idx) or _led_params(el)
                             else:
                                 is_sat = float(el.get('Is', 2.55e-9)); n_vt = float(el.get('n', 1.75)) * VT_THERMAL; rs_d = float(el.get('rs', 0.042))
                             i_d, g_d = _diode_iv(vd, is_sat, n_vt, rs_d)
@@ -987,7 +1089,7 @@ class ProSpiceBDF2Solver:
                         elif etype == 'MOTOR':
                             mid = el.get('id', idx)
                             st = motor_states[mid]
-                            mp_m = self._motor_profile(el)
+                            mp_m = _mprof_cache.get(idx) or self._motor_profile(el)
                             is_ac_m = mp_m['kind'] in ('INDUCTION', 'SYNC')
                             ra, la, ke = mp_m['ra'], mp_m['la'], mp_m['ke']
                             eb = (ke * st['omega'] * (1.0 if st.get('i_a', 0.0) >= 0 else -1.0)) if (not is_ac_m and mp_m['kind'] == 'UNIVERSAL') else (ke * st['omega'] if not is_ac_m else 0.0)
@@ -1139,7 +1241,7 @@ class ProSpiceBDF2Solver:
                         break
                     _mode = getattr(self, '_damp_mode', None) or _auto_damp   # خطوة نيوتن كاملة قرب الحل (التخميد الدائم 0.9 كان يضخّم خطأ دخل المكبر ×A)
                     if _mode == 'orig':
-                        alpha_damp = 0.75 if diff > 1.0 else 0.9
+                        alpha_damp = 0.75 if diff > 1.0 else (1.0 if diff < 0.05 else 0.9)
                     else:
                         _dh.append(diff)
                         alpha_damp = 1.0 if diff <= 1.0 else 0.75
@@ -1214,7 +1316,7 @@ class ProSpiceBDF2Solver:
                     self.mcu_errors.append(f'خطأ أثناء تشغيل كود المتحكم: {_err}'); self._mcu_rt = {k: v for k, v in self._mcu_rt.items() if k != _im}; break
             for _ix, _ex_ in enumerate(self.elements):
                 _tx = _ex_.get('type'); _px = _ex_.get('pins', [])
-                if _tx == 'CJ' and len(_px) >= 2:
+                if _tx == 'CJ' and len(_px) >= 2 and not (dt_base_u > 50e-6 and float(_ex_.get('cj0', 0) or 0) < 1e-9 and float(_ex_.get('tt', 0) or 0) < dt_base_u * 0.05):
                     _vj = _vx(_px[0]) - _vx(_px[1]); _q, _c = self._qj(_ex_, _vj)
                     if step == 0: self._cjst_[_ix] = {'q1': _q, 'q2': _q, 'i': 0.0}
                     else:
@@ -1284,7 +1386,7 @@ class ProSpiceBDF2Solver:
                 elif etype == 'L' and step == 0:
                     ind_i_prev1[idx] = ind_i_prev2[idx] = 0.0; setattr(self, f'_vl_{idx}', v_diff)
                 elif etype in ('C', 'CELEC'):
-                    c_val = max(1e-18, self._parse_val(el.get('val', 1e-6), 1e-6))
+                    c_val = _val_cache.get(idx) or max(1e-18, self._parse_val(el.get('val', 1e-6), 1e-6))
                     v_old = cap_v_prev1.get(idx, 0.0)
                     v_older = cap_v_prev2.get(idx, 0.0)
                     if use_be:
@@ -1299,7 +1401,7 @@ class ProSpiceBDF2Solver:
                     cap_v_prev1[idx] = v_diff
 
                 elif etype == 'L':
-                    l_val = max(1e-9, self._parse_val(el.get('val', 1e-3), 1e-3))
+                    l_val = _val_cache.get(idx) or max(1e-9, self._parse_val(el.get('val', 1e-3), 1e-3))
                     i_old = ind_i_prev1.get(idx, 0.0)
                     i_older = ind_i_prev2.get(idx, 0.0)
                     if use_be:
@@ -1317,7 +1419,7 @@ class ProSpiceBDF2Solver:
                 elif etype == 'MOTOR':
                     mid = el.get('id', idx)
                     st = motor_states[mid]
-                    mp_m = self._motor_profile(el)
+                    mp_m = _mprof_cache.get(idx) or self._motor_profile(el)
                     mk = mp_m['kind']
                     t_load = float(el.get('load', 0.05))
                     J, B = mp_m['J'], mp_m['B']

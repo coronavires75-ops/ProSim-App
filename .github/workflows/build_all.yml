@@ -31,9 +31,14 @@ jobs:
         with:
           distribution: 'temurin'
           java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.5'
       - name: Build Android APK with Custom Icon
         run: |
+          rm -rf android_app
           mkdir -p android_app/app/src/main/java/org/prosim/isis
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
           for d in mdpi hdpi xhdpi xxhdpi xxxhdpi; do
             mkdir -p android_app/app/src/main/res/mipmap-$d
             cp static/app_icon.png android_app/app/src/main/res/mipmap-$d/ic_launcher.png
@@ -124,6 +129,8 @@ jobs:
                settings.setDomStorageEnabled(true);
                settings.setAllowFileAccess(true);
                settings.setAllowContentAccess(true);
+               settings.setCacheMode(WebSettings.LOAD_NO_CACHE);
+               webView.clearCache(true);
                webView.setWebViewClient(new WebViewClient());
                webView.setWebChromeClient(new WebChromeClient() {
                    @Override
@@ -164,8 +171,7 @@ jobs:
           INNER
 
           cd android_app
-          gradle wrapper --gradle-version 8.5
-          ./gradlew assembleDebug
+          gradle assembleDebug --no-daemon --stacktrace
 
       - name: Upload Android APK
         uses: actions/upload-artifact@v4

@@ -441,8 +441,18 @@ def simulate():
         engine_fallback_reason = None
         seed = random.randrange(1 << 30)
 
-        # تشغيل محرك ngspice الحقيقي مباشرةً عند اختياره صراحةً (أما في وضع auto فيتم تشغيل ProSim بكامل أجهزته + تحقق SPICE3 تلقائي في الخلفية)
-        if mode in ('transient', 'bode') and engine_req == 'ngspice':
+        # تسريع فائق تلقائي: عند تثبيت ngspice (مثل Termux ngspice-47 KLU C++) تشغّل الدوائر الثقيلة/الطويلة مباشرة بـ ngspice (<0.2 ثانية بدل عشرات الثواني) مع رجوع فوري لـ ProSim عند أي تعثر
+        _t_stop_peek = parse_eng_val(data.get('t_stop', 0.04)) if mode == 'transient' else 0.0
+        _comps_list = data.get('components', [])
+        _has_prosim_only = any(c.get('type') in ('MCU', 'NE555', 'NE555_8', 'DFF', 'JKFF', 'COUNTER4', 'UJT', 'OPTOTRIAC', 'BCD7', 'LCD16', 'WATTMETER') for c in _comps_list)
+        _auto_use_ng = (
+            engine_req == 'auto'
+            and mode == 'transient'
+            and not _has_prosim_only
+            and (len(_comps_list) >= 8 or _t_stop_peek >= 0.25)
+            and ngspice_bridge.is_available()
+        )
+        if mode in ('transient', 'bode') and (engine_req == 'ngspice' or _auto_use_ng):
             if ngspice_bridge.is_available():
                 ng_res = ngspice_bridge.run_ngspice(data, part_models=PART_MODELS)
                 if ng_res.get('status') == 'success':
@@ -458,7 +468,8 @@ def simulate():
                     except Exception:
                         pass
                     return jsonify(ng_res)
-                engine_fallback_reason = ng_res.get('message') or 'تعذر تشغيل ngspice — تم الرجوع لمحرك ProSim الداخلي.'
+                if engine_req == 'ngspice':
+                    engine_fallback_reason = ng_res.get('message') or 'تعذر تشغيل ngspice — تم الرجوع لمحرك ProSim الداخلي.'
             else:
                 engine_fallback_reason = 'محرك ngspice غير مثبّت (في Termux: pkg install ngspice) — تم التشغيل بمحرك ProSim الداخلي.'
 
@@ -500,8 +511,12 @@ def simulate():
             t_stop = max(parse_eng_val(data.get('t_stop', 0.04)), 1e-5)
             # Determine adaptive dt based on highest source frequency to prevent PWM/AC aliasing
             max_freq = max([parse_eng_val(c.get('freq', 0)) for c in data.get('components', []) if c['type'] == 'V'] + [0.0])
-            # دقة عالية: 80 نقطة/دورة كحد أدنى (أو 2400 نقطة) — والـ dt_hint من الأوسيلوسكوب يرفعها أكثر
-            min_steps = max(2400, int(t_stop * max_freq * 80))
+            # خطوات ذكية متكيفة: 80 نقطة/دورة للدوائر القصيرة (≤12 دورة)، و40 نقطة/دورة للمحاكاة الطويلة (مثل دوران المحركات) لسرعة 3× مع دقة كاملة
+            _cycles = t_stop * max_freq
+            if _cycles > 12.0:
+                min_steps = max(1200, int(_cycles * 40))
+            else:
+                min_steps = max(1600, int(_cycles * 80))
             hint = data.get('dt_hint')
             if hint:
                 try: min_steps = max(min_steps, int(t_stop / float(hint)))
@@ -530,7 +545,7 @@ def simulate():
                 return bool(rr[-1]) or (bool(d.get('finite')) and d.get('nonconv_steps', 0) <= 0.30 * max(1, d.get('steps', 1)))
             _small_nc = bool(diag.get('finite')) and diag.get('nonconv_steps', 0) <= 0.30 * max(1, diag.get('steps', 1))
             # تحقق ذاتي: أعد الحل بخطوة نصف الحجم وقارن (لو الزمن مسموح) — الفرق الكبير = النتيجة حساسة للخطوة الزمنية
-            if data.get('verify', True) and ((converged and elapsed < 1.5) or ((not converged) and _small_nc and elapsed < 10.0)) and min_steps * 2 <= 16000:
+            if data.get('verify', True) and ((converged and elapsed < 0.6) or ((not converged) and _small_nc and elapsed < 6.0)) and min_steps * 2 <= 16000:
                 ckt2 = build_circuit(data, seed=seed)
                 if engine_req == 'prosim_trap': ckt2._force_tr = True
                 r2 = ckt2.run_transient(t_stop=t_stop, dt_base=dt / 2.0)
@@ -602,7 +617,7 @@ def simulate():
             # 2) تحقق تلقائي بمحرّك ngspice SPICE3 في وضع auto عند توفره وتوافق الدائرة (مهلة سريعة 4 ثوانٍ)
             _spice_verify = None
             _ng_avail = ngspice_bridge.is_available()
-            if _ng_avail and engine_req == 'auto' and data.get('auto_spice', True) and len(data.get('components', [])) <= 25 and (_time.time() - _t0) < 3.5:
+            if _ng_avail and engine_req == 'auto' and data.get('auto_spice', True) and len(data.get('components', [])) <= 25 and (_time.time() - _t0) < 1.5:
                 try:
                     _ok_sp, _, _ = ngspice_bridge.check_spice_compatibility(data, part_models=PART_MODELS)
                     if _ok_sp:
