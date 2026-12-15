@@ -267,8 +267,8 @@ def spice_netlist(data, part_models=None, include_analysis=True, ac_source_id=No
                 al_deg = float(_num(alpha, 60.0))
                 half_p = 0.5 / max(1.0, sync_freq)
                 dly = (al_deg / 180.0) * half_p
-                pw = max(1e-6, half_p * 0.96 - dly)
-                lines.append(f"V{i}al scr{i}_tr 0 PULSE(0 1 {dly:.6g} 1u 1u {pw:.6g} {half_p:.6g})")
+                pw = max(1e-5, half_p - dly - 120e-6)
+                lines.append(f"V{i}al scr{i}_tr 0 PULSE(0 1 {dly:.6g} 50u 50u {pw:.6g} {half_p:.6g})")
                 trig_e = f"V(scr{i}_tr)"
             else:
                 trig_e = f"(0.5+0.5*tanh((V({ng},{nk})-{vgt:.4g})*25))" if is_scr else f"(0.5+0.5*tanh((abs(V({ng},{nk}))-{vgt:.4g})*25))"
@@ -387,9 +387,13 @@ def spice_netlist(data, part_models=None, include_analysis=True, ac_source_id=No
             ls = lp * n_t * n_t
             lines += [
                 f"L{i}p {p[0]} {p[1]} {_fmt(lp)}",
-                f"L{i}s1 {p[2]} {p[3]} {ls:.6g}",
-                f"L{i}s2 {p[3]} {p[4]} {ls:.6g}",
-                f"K{i} L{i}p L{i}s1 L{i}s2 0.9999   ; Center-Tap Transformer n={n_t}"
+                f"L{i}s1 t{i}_s1 {p[3]} {ls:.6g}",
+                f"R{i}s1 t{i}_s1 {p[2]} 0.2",
+                f"L{i}s2 {p[3]} t{i}_s2 {ls:.6g}",
+                f"R{i}s2 t{i}_s2 {p[4]} 0.2",
+                f"R{i}d1 {p[2]} {p[3]} 1k",
+                f"R{i}d2 {p[4]} {p[3]} 1k",
+                f"K{i} L{i}p L{i}s1 L{i}s2 0.9995   ; Center-Tap Transformer n={n_t}"
             ]
 
         elif t == 'TRF' and need(4):

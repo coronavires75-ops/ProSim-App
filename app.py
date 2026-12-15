@@ -444,7 +444,7 @@ def simulate():
         # تسريع فائق تلقائي: عند تثبيت ngspice (مثل Termux ngspice-47 KLU C++) تشغّل الدوائر الثقيلة/الطويلة مباشرة بـ ngspice (<0.2 ثانية بدل عشرات الثواني) مع رجوع فوري لـ ProSim عند أي تعثر
         _t_stop_peek = parse_eng_val(data.get('t_stop', 0.04)) if mode == 'transient' else 0.0
         _comps_list = data.get('components', [])
-        _has_prosim_only = any(c.get('type') in ('MCU', 'NE555', 'NE555_8', 'DFF', 'JKFF', 'COUNTER4', 'UJT', 'OPTOTRIAC', 'BCD7', 'LCD16', 'WATTMETER') for c in _comps_list)
+        _has_prosim_only = any(c.get('type') in ('MCU', 'NE555', 'NE555_8', 'DFF', 'JKFF', 'COUNTER4', 'UJT', 'OPTOTRIAC', 'BCD7', 'LCD16', 'WATTMETER', 'SCR', 'TRIAC', 'DIAC', 'GATE_FIRING', 'MOTOR', 'TRF_CT', 'RELAY', 'RELAY_SPDT', 'OPTO', 'PID') for c in _comps_list)
         _auto_use_ng = (
             engine_req == 'auto'
             and mode == 'transient'
@@ -455,7 +455,7 @@ def simulate():
         if mode in ('transient', 'bode') and (engine_req == 'ngspice' or _auto_use_ng):
             if ngspice_bridge.is_available():
                 ng_res = ngspice_bridge.run_ngspice(data, part_models=PART_MODELS)
-                if ng_res.get('status') == 'success':
+                if ng_res.get('status') == 'success' and ng_res.get('converged'):
                     try:
                         _doc_ng = circuit_doctor.diagnose_circuit(data, sim_result=ng_res)
                         ng_res['doctor'] = {
