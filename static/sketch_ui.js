@@ -53,7 +53,7 @@
     const row = el('div', 'display:flex;gap:12px;flex-wrap:wrap'); c.appendChild(row);
     const left = el('div', 'flex:1;min-width:240px'); const right = el('div', 'flex:1.3;min-width:280px'); row.append(left, right);
     left.appendChild(el('div', 'color:#94a3b8;margin-bottom:4px', 'صورتك (قارنها بالقراءة):')); const img = document.createElement('img'); img.src = imgUrl; img.style.cssText = 'max-width:100%;max-height:300px;border-radius:8px;border:1px solid #334155;background:#fff'; left.appendChild(img);
-    right.appendChild(el('div', 'margin-bottom:6px', `قطع: ${s.components} • أسلاك/وصلات: ${s.wires} • عقد: ${s.nets} • أخطاء: ${s.errors} • تحذيرات: ${s.warnings}`));
+    right.appendChild(el('div', 'margin-bottom:6px', `قطع: ${s.components} • أسلاك/وصلات: ${s.wires} • عقد: ${s.nets} • أخطاء: ${s.errors} • تحذيرات: ${s.warnings}` + (d.model ? ` • النموذج: ${d.model}` : '')));
     const list = el('div', 'max-height:230px;overflow:auto;border:1px solid #1e293b;border-radius:8px;padding:6px'); right.appendChild(list);
     const order = { error: 0, warn: 1, info: 2 }; const icon = { error: '❌', warn: '⚠', info: 'ℹ' }; const col = { error: '#fca5a5', warn: '#fcd34d', info: '#94a3b8' };
     (d.issues || []).slice().sort((a, b) => order[a.level] - order[b.level]).forEach(i => list.appendChild(el('div', `color:${col[i.level]};margin:2px 0`, `${icon[i.level]} ${i.msg}`)));

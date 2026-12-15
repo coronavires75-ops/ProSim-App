@@ -110,6 +110,41 @@ _add('BC547 BC547B BC548 BC549', 'NPN', {'Is': 7.0e-15, 'bf': 375.0, 'br': 4.0, 
 _add('BC557 BC557B BC558 BC559', 'PNP', {'Is': 3.0e-14, 'bf': 300.0, 'br': 4.0, 'vaf': 52.0}, 'typical')
 _add('2N2907 2N2907A', 'PNP', {'Is': 1.1e-14, 'bf': 200.0, 'br': 4.0, 'vaf': 50.0}, 'typical')
 
+
+# ---- توسعة مكتبة Proteus للموديلات الحقيقية (Diodes, BJTs, Darlingtons, MOSFETs, JFETs, Germanium) ----
+_add('1N34A 1N60 OA90', 'D', _fit_diode(0.30, 0.005, 1.3, 18.0), 'fit', bv=60)   # دايود جرمانيوم كلاسيكي
+_add('MBR1645 MBR2045', 'D', _fit_diode(0.55, 10.0, 1.15, 0.012), 'fit', bv=45)
+_add('MBR20100 MBR10100', 'D', _fit_diode(0.75, 10.0, 1.2, 0.015), 'fit', bv=100)
+_add('HER108 HER208 MUR460', 'D', _fit_diode(1.25, 1.0, 1.7, 0.04), 'fit', bv=1000)
+_add('BAV21 BAV20 BAS16', 'D', {'Is': 3.2e-9, 'n': 1.78, 'rs': 0.65, 'cjo': 3.5e-12, 'tt': 50e-9}, 'typical', bv=250)
+_add('BC337 BC337-25 BC337-40', 'NPN', {'Is': 1.5e-14, 'bf': 280.0, 'br': 4.0, 'vaf': 65.0, 'ikf': 0.5, 'rb': 8.0, 'rc': 0.5}, 'typical')
+_add('BC327 BC327-25 BC327-40', 'PNP', {'Is': 1.8e-14, 'bf': 260.0, 'br': 4.0, 'vaf': 55.0, 'ikf': 0.5, 'rb': 8.0, 'rc': 0.5}, 'typical')
+_add('BC546 BC550 BC107 BC108 BC109', 'NPN', {'Is': 7.0e-15, 'bf': 320.0, 'br': 4.0, 'vaf': 74.0}, 'typical')
+_add('BC556 BC560', 'PNP', {'Is': 3.0e-14, 'bf': 280.0, 'br': 4.0, 'vaf': 52.0}, 'typical')
+_add('S8050 2SC1815 2N5551 MPSA42', 'NPN', {'Is': 1.5e-14, 'bf': 220.0, 'br': 4.0, 'vaf': 80.0}, 'typical')
+_add('S8550 2SA1015 2N5401 MPSA92', 'PNP', {'Is': 1.5e-14, 'bf': 200.0, 'br': 4.0, 'vaf': 70.0}, 'typical')
+_add('BD135 BD137 BD139 D882', 'NPN', {'Is': 5.0e-14, 'bf': 120.0, 'br': 3.0, 'vaf': 60.0, 'ikf': 1.0, 'rc': 0.4}, 'typical')
+_add('BD136 BD138 BD140 B772', 'PNP', {'Is': 5.0e-14, 'bf': 110.0, 'br': 3.0, 'vaf': 55.0, 'ikf': 1.0, 'rc': 0.4}, 'typical')
+_add('TIP31 TIP31C TIP41 TIP41C MJE3055', 'NPN', {'Is': 8.0e-14, 'bf': 70.0, 'br': 3.0, 'vaf': 80.0, 'ikf': 3.0, 'rc': 0.2}, 'typical')
+_add('TIP32 TIP32C TIP42 TIP42C', 'PNP', {'Is': 8.0e-14, 'bf': 65.0, 'br': 3.0, 'vaf': 75.0, 'ikf': 3.0, 'rc': 0.2}, 'typical')
+_add('TIP120 TIP121 TIP122 TIP142 TIP142-DARLINGTON', 'NPN', {'Is': 1.0e-13, 'bf': 1000.0, 'br': 4.0, 'vaf': 100.0, 'nf': 1.9}, 'typical')
+_add('TIP125 TIP126 TIP127 TIP147 TIP147-DARLINGTON', 'PNP', {'Is': 1.0e-13, 'bf': 1000.0, 'br': 4.0, 'vaf': 100.0, 'nf': 1.9}, 'typical')
+_add('2N3055 2SC5200 MJE13007', 'NPN', {'Is': 2.0e-13, 'bf': 60.0, 'br': 2.5, 'vaf': 90.0, 'ikf': 8.0, 'rc': 0.08}, 'typical')
+_add('MJ2955 2SA1943', 'PNP', {'Is': 2.0e-13, 'bf': 60.0, 'br': 2.5, 'vaf': 85.0, 'ikf': 8.0, 'rc': 0.08}, 'typical')
+# Power & Logic-Level MOSFETs (SPICE Level-1 typical sets)
+_add('2N7000 2N7002 BS170', 'NMOS', {'vth': 1.8, 'kp': 0.25, 'lambda': 0.015, 'rd': 1.5, 'cgs': 20e-12, 'cgd': 5e-12}, 'typical')
+_add('BS250 AO3401', 'PMOS', {'vth': 2.0, 'kp': 0.35, 'lambda': 0.015, 'rd': 1.2, 'cgs': 25e-12, 'cgd': 6e-12}, 'typical')
+_add('IRFZ44N IRLZ44N STP55NF06', 'NMOS', {'vth': 2.4, 'kp': 4.5, 'lambda': 0.01, 'rd': 0.017, 'cgs': 1.4e-9, 'cgd': 400e-12}, 'typical')
+_add('IRF3205 FQP30N06L', 'NMOS', {'vth': 2.2, 'kp': 6.0, 'lambda': 0.01, 'rd': 0.008, 'cgs': 2.0e-9, 'cgd': 500e-12}, 'typical')
+_add('IRF510 IRF520 IRF530 IRF540 IRF540N IRL540N', 'NMOS', {'vth': 2.8, 'kp': 2.2, 'lambda': 0.01, 'rd': 0.044, 'cgs': 1.2e-9, 'cgd': 300e-12}, 'typical')
+_add('IRF640 IRF740 IRF840 IRFP250N IRFP460', 'NMOS', {'vth': 3.2, 'kp': 1.1, 'lambda': 0.01, 'rd': 0.55, 'cgs': 1.0e-9, 'cgd': 220e-12}, 'typical')
+_add('AO3400 SI2302', 'NMOS', {'vth': 1.1, 'kp': 3.0, 'lambda': 0.01, 'rd': 0.035, 'cgs': 300e-12, 'cgd': 80e-12}, 'typical')
+_add('IRF9530 IRF9540 IRF9540N IRF4905 IRF9Z24N', 'PMOS', {'vth': 3.0, 'kp': 1.8, 'lambda': 0.01, 'rd': 0.11, 'cgs': 1.3e-9, 'cgd': 350e-12}, 'typical')
+# JFETs (Depletion mode: negative Vth) & IGBTs
+_add('2N5457 2N5457-JFET 2N5458 BF245A BF245A-JFET BF245B MPF102 J201 J310', 'NMOS', {'vth': -1.6, 'kp': 0.004, 'lambda': 0.01}, 'typical')
+_add('2N5460 J175', 'PMOS', {'vth': -2.0, 'kp': 0.003, 'lambda': 0.01}, 'typical')
+_add('IRG4PC50U FGA25N120 IKW40N120 GT50J325', 'NMOS', {'vth': 4.8, 'kp': 18.0, 'lambda': 0.005, 'rd': 0.04}, 'typical')
+
 # زينر: Vz و rz
 _RZ = [(3.3, 10), (3.6, 9), (3.9, 9), (4.3, 9), (4.7, 8), (5.1, 7), (5.6, 5), (6.2, 2), (6.8, 3.5), (7.5, 4), (8.2, 4.5), (9.1, 5), (10, 7), (11, 8), (12, 9), (13, 10), (15, 14), (16, 16), (18, 20), (20, 22), (22, 23), (24, 25), (27, 35), (30, 40)]
 def zener_rz(vz):
@@ -130,7 +165,7 @@ def _num(v):
         return spice_num(v) if isinstance(v, str) else float(v)
     except Exception: return None
 
-_EXPLICIT = {'D': ('Is', 'n', 'rs', 'bv', 'cjo', 'tt'), 'Q': ('Is', 'bf', 'br', 'vaf', 'nf', 'ikf', 'rb', 'rc', 're', 'cje', 'cjc', 'tf'), 'M': ('vth', 'kp', 'lambda'), 'LED': ('vf', 'Is', 'n', 'rs'), 'Z': ('rz',)}
+_EXPLICIT = {'D': ('Is', 'n', 'rs', 'bv', 'cjo', 'tt'), 'Q': ('Is', 'bf', 'br', 'vaf', 'nf', 'ikf', 'rb', 'rc', 're', 'cje', 'cjc', 'tf'), 'M': ('vth', 'kp', 'lambda', 'rd', 'rs', 'cgs', 'cgd'), 'LED': ('vf', 'Is', 'n', 'rs'), 'Z': ('rz',)}
 
 def resolve(comp, ctype, part, legacy):
     """يرجع (params, note). legacy = قيمة PART_MODELS القديمة (أو None)"""
@@ -163,6 +198,9 @@ def resolve(comp, ctype, part, legacy):
     if note['source'] == 'user-model' and ctype in SPICE_DEFAULT: g = SPICE_DEFAULT[ctype]
     out = dict(g) if ctype in GENERIC else {}
     out.update(base)
+    if ctype == 'M' and note['source'] != 'user-model' and _num(comp.get('kp')) is not None:
+        for _pk in ('rd', 'rs'):
+            if _num(comp.get(_pk)) is None: out.pop(_pk, None)
     for k in _EXPLICIT.get(ctype, ()):
         v = _num(comp.get(k))
         if v is not None: out[k] = v; note['source'] = 'explicit' if note['source'] == 'generic' else note['source']

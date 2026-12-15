@@ -25,11 +25,12 @@
   const _sc = window.selectComponent; window.selectComponent = function (c) { if (!sel.has(c.id) || sel.size < 2) { sel.clear(); sel.add(c.id); } selWire = -1; _sc(c); };
   const _da = window.deselectAll; window.deselectAll = function () { sel.clear(); selWire = -1; _da(); };
   function segs(w) {
+    if (typeof window.getWirePoints === 'function') return window.getWirePoints(w);
     const c1 = components.find(c => c.id === w.from.compId), c2 = components.find(c => c.id === w.to.compId); if (!c1 || !c2) return null;
     const p1 = getPins(c1)[w.from.pinIdx], p2 = getPins(c2)[w.to.pinIdx]; if (!p1 || !p2) return null; return [p1, { x: p2.x, y: p1.y }, p2];
   }
   function dseg(p, a, b) { const dx = b.x - a.x, dy = b.y - a.y, L = dx * dx + dy * dy; let t = L ? ((p.x - a.x) * dx + (p.y - a.y) * dy) / L : 0; t = Math.max(0, Math.min(1, t)); return Math.hypot(p.x - (a.x + t * dx), p.y - (a.y + t * dy)); }
-  function hitWire(w) { const th = 7 / view.scale; for (let i = wires.length - 1; i >= 0; i--) { const s = segs(wires[i]); if (s && (dseg(w, s[0], s[1]) < th || dseg(w, s[1], s[2]) < th)) return i; } return -1; }
+  function hitWire(w) { const th = 7 / view.scale; for (let i = wires.length - 1; i >= 0; i--) { const s = segs(wires[i]); if (!s) continue; for (let j = 0; j < s.length - 1; j++) { if (dseg(w, s[j], s[j + 1]) < th) return i; } } return -1; }
 
   /* ---------- رسم التحديد ---------- */
   const _draw = window.draw;
@@ -38,7 +39,7 @@
     try {
       ctx.save(); ctx.translate(view.x, view.y); ctx.scale(view.scale, view.scale); ctx.lineWidth = 1.6; ctx.setLineDash([6, 4]);
       if (sel.size > 1) { ctx.strokeStyle = '#38bdf8'; sel.forEach(id => { const c = components.find(x => x.id === id); if (c) ctx.strokeRect(c.x - 36, c.y - 34, 72, 68); }); }
-      if (selWire >= 0 && wires[selWire]) { const s = segs(wires[selWire]); if (s) { ctx.setLineDash([]); ctx.strokeStyle = '#d946ef'; ctx.lineWidth = 4; ctx.beginPath(); ctx.moveTo(s[0].x, s[0].y); ctx.lineTo(s[1].x, s[1].y); ctx.lineTo(s[2].x, s[2].y); ctx.stroke(); } }
+      if (selWire >= 0 && wires[selWire]) { const s = segs(wires[selWire]); if (s) { ctx.setLineDash([]); ctx.strokeStyle = '#d946ef'; ctx.lineWidth = 4; ctx.beginPath(); s.forEach((pt, idx) => idx === 0 ? ctx.moveTo(pt.x, pt.y) : ctx.lineTo(pt.x, pt.y)); ctx.stroke(); } }
       if (box) { ctx.setLineDash([4, 3]); ctx.strokeStyle = '#38bdf8'; ctx.fillStyle = 'rgba(56,189,248,.12)'; const x = Math.min(box.x0, box.x1), y = Math.min(box.y0, box.y1), w = Math.abs(box.x1 - box.x0), h = Math.abs(box.y1 - box.y0); ctx.fillRect(x, y, w, h); ctx.strokeRect(x, y, w, h); }
       ctx.restore();
     } catch (e) { /* لا نكسر الرسم */ }
@@ -143,13 +144,13 @@
   };
 
   /* ---------- حفظ تلقائي + استعادة ---------- */
-  function scheduleSave() { if (!armed) return; clearTimeout(saveTm); saveTm = setTimeout(() => { try { const s = snap(); if (s !== localStorage.getItem(KEY + '_s')) { localStorage.setItem(KEY + '_s', s); localStorage.setItem(KEY, JSON.stringify({ t: Date.now(), tStop: tStopVal, s })); } } catch (e) { } }, 700); }
+  function scheduleSave() { if (!armed || window.__ultraAnimFrame) return; clearTimeout(saveTm); saveTm = setTimeout(() => { try { const s = snap(); if (s !== localStorage.getItem(KEY + '_s')) { localStorage.setItem(KEY + '_s', s); localStorage.setItem(KEY, JSON.stringify({ t: Date.now(), tStop: tStopVal, s })); } } catch (e) { } }, 700); }
   window.addEventListener('load', () => setTimeout(() => {
     let a = null; try { a = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) { }
     let n = 0; try { n = a ? JSON.parse(a.s).components.length : 0; } catch (e) { }
     if (!a || !n || a.s === snap()) { armed = true; return; }
     const ago = Math.max(1, Math.round((Date.now() - a.t) / 60000)); const bar = document.createElement('div');
-    bar.style.cssText = 'position:fixed;z-index:9500;top:56px;left:50%;transform:translateX(-50%);background:#0f172a;color:#e2e8f0;border:1px solid #38bdf8;border-radius:10px;padding:8px 12px;font:13px system-ui;display:flex;gap:8px;align-items:center;direction:rtl';
+    bar.style.cssText = 'position:fixed;z-index:9500;top:56px;left:50%;transform:translateX(-50%);max-width:calc(100vw - 20px);width:max-content;background:#0f172a;color:#e2e8f0;border:1px solid #38bdf8;border-radius:10px;padding:8px 12px;font:13px system-ui;display:flex;flex-wrap:wrap;justify-content:center;gap:8px;align-items:center;direction:rtl;box-shadow:0 8px 24px #000a';
     bar.innerHTML = `<span>فيه دائرة محفوظة تلقائيًا (${n} قطعة — منذ ${ago} د)</span><button class="btn" id="rsYes">استعادة</button><button class="btn" id="rsNo">تجاهل</button>`; document.body.appendChild(bar);
     $('rsYes').onclick = () => { const s = JSON.parse(a.s); components = s.components; wires = s.wires; probes = s.probes; nextId = s.nextId; if (a.tStop > 0) tStopVal = a.tStop; simData = null; deselectAll(); fitCircuit(); runSim(true); bar.remove(); armed = true; lastSaved = snap(); };
     $('rsNo').onclick = () => { bar.remove(); armed = true; };

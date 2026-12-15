@@ -63,7 +63,7 @@ class ProSpiceBDF2Solver:
         'GATE_FIRING': 2, 'NE555': 2, 'LM35': 2, 'HCSR04': 2, 'LOGIC_TOGGLE': 2,
         'Q': 3, 'M': 3, 'SCR': 3, 'TRIAC': 3, 'UJT': 3, 'POT': 3,
         'OP': 3, 'PID': 3, 'REG': 3, 'SW_SPDT': 3, 'RELAY_SPDT': 3,
-        'BRIDGE': 4, 'TRF': 4, 'RELAY': 4
+        'BRIDGE': 4, 'TRF': 4, 'RELAY': 4, 'VCVS': 4, 'VCCS': 4, 'MUX2': 4, 'FULL_ADDER': 5, 'DAC4': 5, 'LAMP': 2, 'BUZZER': 2, 'CRYSTAL': 2, 'LOGIC_PROBE': 1
     }
 
     def __init__(self, num_nodes=1):
@@ -276,6 +276,33 @@ class ProSpiceBDF2Solver:
         return dc + amp * math.sin(phase)
 
     @staticmethod
+    def _motor_profile(el):
+        """خصائص ديناميكية واقعية لجميع محركات Proteus (DC, 775, N20, Shunt, Series, Universal, BLDC, PMSM, Stepper, Servo, AC Induction, Sync, Vibration)."""
+        p = (str(el.get('part', '')) + ' ' + str(el.get('motor_type', ''))).upper()
+        if any(k in p for k in ('INDUCTION', 'CAPACITOR-START', 'AC-1PH', 'COMPRESSOR', 'FAN-220')):
+            return dict(kind='INDUCTION', ra=1.95, la=0.018, ke=0.0, kt=0.0, J=0.0025, B=0.0012, poles=4 if 'FAN' in p else 2)
+        if 'SYNCHRONOUS' in p or 'SYNC' in p:
+            return dict(kind='SYNC', ra=1.8, la=0.015, ke=0.0, kt=0.0, J=0.0022, B=0.0009, poles=2)
+        if 'STEPPER' in p or 'NEMA' in p or '28BYJ' in p:
+            return dict(kind='STEPPER', ra=3.2, la=0.006, ke=0.035, kt=0.045, J=0.00045, B=0.0006, step_deg=1.8)
+        if 'SERVO' in p or 'SG90' in p or 'MG996' in p:
+            return dict(kind='SERVO', ra=2.4, la=0.004, ke=0.04, kt=0.06, J=0.0003, B=0.0015)
+        if 'BLDC' in p or 'PMSM' in p or 'BRUSHLESS' in p:
+            return dict(kind='BLDC', ra=0.55, la=0.0025, ke=0.028, kt=0.032, J=0.0006, B=0.0004)
+        if 'UNIVERSAL' in p:
+            return dict(kind='UNIVERSAL', ra=4.5, la=0.025, ke=0.065, kt=0.075, J=0.0018, B=0.0010)
+        if 'SERIES' in p:
+            return dict(kind='SERIES', ra=1.2, la=0.015, ke=0.048, kt=0.070, J=0.0015, B=0.0008)
+        if 'SHUNT' in p or 'COMPOUND' in p:
+            return dict(kind='SHUNT', ra=1.6, la=0.014, ke=0.058, kt=0.058, J=0.0016, B=0.0008)
+        if '775' in p or 'RS550' in p or '48V' in p:
+            return dict(kind='DC', ra=0.65, la=0.004, ke=0.022, kt=0.024, J=0.0009, B=0.0005)
+        if 'N20' in p or 'VIBR' in p or 'LINEAR' in p:
+            return dict(kind='DC', ra=6.5, la=0.002, ke=0.018, kt=0.022, J=0.00025, B=0.0004)
+        # Default DC motor (identical to original verified parameters)
+        return dict(kind='DC', ra=1.45, la=0.012, ke=0.052, kt=0.052, J=0.0012, B=0.0008)
+
+    @staticmethod
     def _qj(el, v):
         """شحنة وسعة الوصلة (Q, C) عند جهد v — صيغة SPICE للاستنزاف (مع FC) + الانتشار TT·Id"""
         cj0 = float(el.get('cj0', 0.0) or 0.0); vj = max(0.05, float(el.get('vj', 0.75) or 0.75)); m = min(0.95, max(0.01, float(el.get('m', 0.33) or 0.33)))
@@ -435,7 +462,7 @@ class ProSpiceBDF2Solver:
         from mcu import MCU, MCUError
         for _i, _e in enumerate(self.elements):
             if _e.get('type') == 'MCU':
-                try: self._mcu_rt[_i] = MCU(_e.get('code', ''), _e.get('pwm_freq', 490.0))
+                try: self._mcu_rt[_i] = MCU(_e.get('code', ''), _e.get('pwm_freq', 490.0), part=_e.get('part', ''))
                 except MCUError as _err: self.mcu_errors.append(f"كود المتحكم ({_e.get('part', 'MCU')}): {_err}")
         # مكبرات بكسب 1e5: خطوة نيوتن كاملة قرب الحل (التخميد يضخّم خطأ الدخل ×A) ؛ دوائر BJT التجديدية: التخميد الأصلي أثبت
         _auto_damp = 'stag' if any(e.get('type') in ('OP', 'PID') for e in self.elements) else 'orig'
@@ -622,7 +649,7 @@ class ProSpiceBDF2Solver:
                         elif etype == 'L' and uic0:
                             stamp_g(G, p0, p1, 1e-12)              # UIC عند t=0: تيار الملف = 0 (مفتوح)
                         elif etype in ('C', 'CELEC'):
-                            c_val = max(1e-12, self._parse_val(el.get('val', 1e-6), 1e-6))
+                            c_val = max(1e-18, self._parse_val(el.get('val', 1e-6), 1e-6))
                             v1 = cap_v_prev1.get(idx, 0.0)
                             v2 = cap_v_prev2.get(idx, 0.0)
                             if use_be:
@@ -918,14 +945,52 @@ class ProSpiceBDF2Solver:
                                 stamp_g(G, gout, 0, 1.0 / 50.0)
                                 stamp_i(I_vec, 0, gout, (5.0 if res else 0.0) / 50.0)
 
+                        elif etype == 'MUX2' and len(pins) >= 4:
+                            sel_hi = node_v(pins[2]) > 2.5
+                            val_hi = (node_v(pins[1]) > 2.5) if sel_hi else (node_v(pins[0]) > 2.5)
+                            for _ip in pins[:3]: stamp_g(G, _ip, 0, 1e-12)
+                            if pins[3] > 0:
+                                stamp_g(G, pins[3], 0, 1.0 / 50.0)
+                                stamp_i(I_vec, 0, pins[3], (5.0 if val_hi else 0.0) / 50.0)
+
+                        elif etype == 'FULL_ADDER' and len(pins) >= 5:
+                            a_b = 1 if node_v(pins[0]) > 2.5 else 0
+                            b_b = 1 if node_v(pins[1]) > 2.5 else 0
+                            c_b = 1 if node_v(pins[2]) > 2.5 else 0
+                            s_out = a_b ^ b_b ^ c_b
+                            c_out = 1 if (a_b + b_b + c_b) >= 2 else 0
+                            for _ip in pins[:3]: stamp_g(G, _ip, 0, 1e-12)
+                            if pins[3] > 0:
+                                stamp_g(G, pins[3], 0, 1.0 / 50.0); stamp_i(I_vec, 0, pins[3], (5.0 if s_out else 0.0) / 50.0)
+                            if pins[4] > 0:
+                                stamp_g(G, pins[4], 0, 1.0 / 50.0); stamp_i(I_vec, 0, pins[4], (5.0 if c_out else 0.0) / 50.0)
+
+                        elif etype == 'DAC4' and len(pins) >= 5:
+                            vref = float(el.get('vref', el.get('val', 5.0)) or 5.0)
+                            code = sum((1 << bi) for bi in range(4) if node_v(pins[bi]) > 2.5)
+                            v_dac = vref * (code / 16.0)
+                            for _ip in pins[:4]: stamp_g(G, _ip, 0, 1e-12)
+                            if pins[4] > 0:
+                                stamp_g(G, pins[4], 0, 1.0 / 100.0); stamp_i(I_vec, 0, pins[4], v_dac / 100.0)
+
+                        elif etype == 'LAMP' and len(pins) >= 2:
+                            r_nom = max(1.0, self._parse_val(el.get('val', 14.4), 14.4))
+                            v_nom = max(1.0, float(el.get('vnom', 12.0) or 12.0))
+                            vd_l = abs(node_v(p0) - node_v(p1))
+                            r_eff = r_nom * (0.45 + 0.55 * min(1.5, vd_l / v_nom))
+                            stamp_g(G, p0, p1, 1.0 / r_eff)
+
+                        elif etype == 'BUZZER' and len(pins) >= 2:
+                            r_bz = max(8.0, self._parse_val(el.get('val', 120.0), 120.0))
+                            stamp_g(G, p0, p1, 1.0 / r_bz)
+
                         elif etype == 'MOTOR':
                             mid = el.get('id', idx)
                             st = motor_states[mid]
-                            is_ind = 'INDUCTION' in str(el.get('part', '')).upper()
-                            ra = 1.45 if not is_ind else 1.95
-                            la = 0.012
-                            ke = 0.052
-                            eb = ke * st['omega'] if not is_ind else 0.0
+                            mp_m = self._motor_profile(el)
+                            is_ac_m = mp_m['kind'] in ('INDUCTION', 'SYNC')
+                            ra, la, ke = mp_m['ra'], mp_m['la'], mp_m['ke']
+                            eb = (ke * st['omega'] * (1.0 if st.get('i_a', 0.0) >= 0 else -1.0)) if (not is_ac_m and mp_m['kind'] == 'UNIVERSAL') else (ke * st['omega'] if not is_ac_m else 0.0)
                             r_eff = ra + (la / dt)
                             i_prev_m = st.get('i_a', 0.0)
                             stamp_g(G, p0, p1, 1.0 / r_eff)
@@ -1219,7 +1284,7 @@ class ProSpiceBDF2Solver:
                 elif etype == 'L' and step == 0:
                     ind_i_prev1[idx] = ind_i_prev2[idx] = 0.0; setattr(self, f'_vl_{idx}', v_diff)
                 elif etype in ('C', 'CELEC'):
-                    c_val = max(1e-12, self._parse_val(el.get('val', 1e-6), 1e-6))
+                    c_val = max(1e-18, self._parse_val(el.get('val', 1e-6), 1e-6))
                     v_old = cap_v_prev1.get(idx, 0.0)
                     v_older = cap_v_prev2.get(idx, 0.0)
                     if use_be:
@@ -1252,31 +1317,39 @@ class ProSpiceBDF2Solver:
                 elif etype == 'MOTOR':
                     mid = el.get('id', idx)
                     st = motor_states[mid]
-                    is_ind = 'INDUCTION' in str(el.get('part', '')).upper()
+                    mp_m = self._motor_profile(el)
+                    mk = mp_m['kind']
                     t_load = float(el.get('load', 0.05))
-                    J = 0.0012
-                    B = 0.0008
-                    if is_ind:
-                        w_sync = 2.0 * math.pi * 50.0
-                        slip = max(0.005, (w_sync - st['omega']) / w_sync)
-                        r2 = 1.65
-                        x2 = 2.2
-                        v_rms = max(abs(v_diff), 12.0) / math.sqrt(2.0)
-                        t_e = (3.0 * (v_rms ** 2) * (r2 / slip)) / (w_sync * ((r2 / slip) ** 2 + x2 ** 2))
-                        i_curr = v_rms / math.sqrt((r2 / slip) ** 2 + x2 ** 2)
+                    J, B = mp_m['J'], mp_m['B']
+                    if mk in ('INDUCTION', 'SYNC'):
+                        poles = mp_m.get('poles', 2)
+                        w_sync = (2.0 * math.pi * max(1.0, sync_freq)) / max(1, poles / 2.0)
+                        slip = max(0.005 if mk == 'INDUCTION' else 0.001, (w_sync - st['omega']) / max(1.0, w_sync))
+                        r2, x2 = 1.65, 2.2
+                        alpha_rms = min(1.0, dt * max(20.0, sync_freq * 2.0))
+                        st['v2_avg'] = (1.0 - alpha_rms) * st.get('v2_avg', v_diff * v_diff) + alpha_rms * (v_diff * v_diff)
+                        v_rms = math.sqrt(max(0.0, st['v2_avg']))
+                        if v_rms > 0.5:
+                            t_e = (3.0 * (v_rms ** 2) * (r2 / slip)) / (w_sync * ((r2 / slip) ** 2 + x2 ** 2))
+                            i_curr = v_rms / math.sqrt((r2 / slip) ** 2 + x2 ** 2)
+                        else:
+                            t_e, i_curr = 0.0, 0.0
                     else:
-                        kt = 0.052
-                        ke = 0.052
-                        ra = 1.45
-                        la = 0.012
+                        kt, ke, ra, la = mp_m['kt'], mp_m['ke'], mp_m['ra'], mp_m['la']
                         i_prev_m = st.get('i_a', 0.0)
-                        i_curr = (v_diff - ke * st['omega'] + (la / dt) * i_prev_m) / (ra + la / dt)
-                        t_e = kt * abs(i_curr)
+                        v_eff = abs(v_diff) if mk in ('UNIVERSAL', 'SERIES') else v_diff
+                        i_curr = (v_eff - ke * st['omega'] + (la / dt) * i_prev_m) / (ra + la / dt)
+                        t_e = kt * (i_curr ** 2 if mk == 'SERIES' else abs(i_curr))
 
                     st['i_a'] = i_curr
+                    st['kind'] = mk
                     dw = ((t_e - t_load - B * st['omega']) / J) * dt
                     st['omega'] = max(0.0, st['omega'] + dw)
-                    st['angle'] = (st['angle'] + math.degrees(st['omega'] * dt)) % 360.0
+                    if mk == 'SERVO':
+                        target_ang = max(0.0, min(180.0, (abs(v_diff) / 5.0) * 180.0))
+                        st['angle'] = st['angle'] + (target_ang - st['angle']) * min(1.0, dt * 15.0)
+                    else:
+                        st['angle'] = (st['angle'] + math.degrees(st['omega'] * dt)) % 360.0
                     st['rpm'] = (st['omega'] * 60.0) / (2.0 * math.pi)
                     st['torque'] = t_e
                     st['current'] = abs(i_curr)
@@ -1317,10 +1390,10 @@ class ProSpiceBDF2Solver:
             elif etype == 'BCD7' and len(pins) >= 4:
                 _bits = [1 if (p > 0 and float(v_hist[-1, p - 1]) > 2.5) else 0 for p in pins[:4]]
                 bcds[el.get('id', idx)] = sum(b << i for i, b in enumerate(_bits))
-            elif etype == 'R':
+            elif etype in ('R', 'LAMP', 'BUZZER'):
                 r_val = max(1e-3, self._parse_val(el.get('val', 50.0), 50.0))
                 p_avg = float(np.mean((vd_arr ** 2) / r_val))
-                powers[el.get('id', idx)] = round(p_avg, 2)
+                powers[el.get('id', idx)] = round(p_avg, 3)
             elif etype == 'MOTOR':
                 mid = el.get('id', idx)
                 st = motor_states.get(mid, {})
@@ -1460,7 +1533,7 @@ class ProSpiceBDF2Solver:
         phases = [[] for _ in range(n)]
         rhs = np.zeros(dim, dtype=complex)
         if drv is not None and drv in bidx: rhs[bidx[drv]] = 1.0
-        caps = [(e['pins'][0] if len(e['pins']) > 0 else 0, e['pins'][1] if len(e['pins']) > 1 else 0, max(1e-12, self._parse_val(e.get('val', 1e-6), 1e-6)))
+        caps = [(e['pins'][0] if len(e['pins']) > 0 else 0, e['pins'][1] if len(e['pins']) > 1 else 0, max(1e-18, self._parse_val(e.get('val', 1e-6), 1e-6)))
                 for e in els if e['type'] in ('C', 'CELEC')]
         _xop = self._op_x; _vo = lambda k: 0.0 if k <= 0 else float(_xop[k - 1])
         caps += [(e['pins'][0], e['pins'][1], self._qj(e, _vo(e['pins'][0]) - _vo(e['pins'][1]))[1]) for e in els if e['type'] == 'CJ' and len(e.get('pins', [])) >= 2]

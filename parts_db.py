@@ -66,8 +66,8 @@ def build_full_proteus_catalog():
         ('2. العناصر الكهربائية (ثابتة ومتغيرة)', 'ريليهات وكونتاكتورات وأحمال', 'RELAY-5V-SPDT', 'RELAY_SPDT', 'ريليه كهرومغناطيسي 5V (NO/NC)', {'val': 5.0}),
         ('2. العناصر الكهربائية (ثابتة ومتغيرة)', 'ريليهات وكونتاكتورات وأحمال', 'RELAY-12V-SPDT', 'RELAY_SPDT', 'ريليه كهرومغناطيسي 12V (NO/NC)', {'val': 12.0}),
         ('2. العناصر الكهربائية (ثابتة ومتغيرة)', 'ريليهات وكونتاكتورات وأحمال', 'RELAY-24V-IND', 'RELAY', 'كونتاكتور صناعي 24V', {'val': 24.0}),
-        ('2. العناصر الكهربائية (ثابتة ومتغيرة)', 'ريليهات وكونتاكتورات وأحمال', 'LAMP-12V-10W', 'R', 'مصباح كهربائي 12V (14.4Ω)', {'val': 14.4}),
-        ('2. العناصر الكهربائية (ثابتة ومتغيرة)', 'ريليهات وكونتاكتورات وأحمال', 'LAMP-220V-100W', 'R', 'مصباح تنجستن 220V 100W (484Ω)', {'val': 484.0}),
+        ('2. العناصر الكهربائية (ثابتة ومتغيرة)', 'ريليهات وكونتاكتورات وأحمال', 'LAMP-12V-10W', 'LAMP', 'مصباح كهربائي متوهج حي 12V 10W (LAMP)', {'val': 14.4, 'vnom': 12.0}),
+        ('2. العناصر الكهربائية (ثابتة ومتغيرة)', 'ريليهات وكونتاكتورات وأحمال', 'LAMP-220V-100W', 'LAMP', 'مصباح تنجستن متوهج 220V 100W (LAMP)', {'val': 484.0, 'vnom': 220.0}),
         ('2. العناصر الكهربائية (ثابتة ومتغيرة)', 'ريليهات وكونتاكتورات وأحمال', 'HEATER-220V-1kW', 'R', 'سخان كهربائي 220V 1000W (48.4Ω)', {'val': 48.4}),
     ]
     for item in items_2: add_part(*item)
@@ -149,7 +149,7 @@ def build_full_proteus_catalog():
         ('6. المتكاملات والشرائح التماثلية', 'مكبرات العمليات ومقارنات', 'LM324', 'OP', 'مكبر عمليات رباعي Quad Op-Amp', {}),
         ('6. المتكاملات والشرائح التماثلية', 'مكبرات العمليات ومقارنات', 'TL072', 'OP', 'مكبر عمليات JFET منخفض الضوضاء', {}),
         ('6. المتكاملات والشرائح التماثلية', 'مكبرات العمليات ومقارنات', 'LM393', 'COMPARATOR', 'مقارن جهد مزدوج Dual Comparator', {'val': 5.0}),
-        ('6. المتكاملات والشرائح التماثلية', 'مؤقتات وشرائح PWM', 'NE555', 'NE555', 'مؤقت ومذبذب 555 Timer IC', {'val': 5.0}),
+        ('6. المتكاملات والشرائح التماثلية', 'مؤقتات وشرائح PWM', 'NE555', 'NE555_8', 'مؤقت ومذبذب 555 Timer IC (حقيقي 8 أطراف)', {}),
         ('6. المتكاملات والشرائح التماثلية', 'مؤقتات وشرائح PWM', 'TL494', 'NE555', 'متحكم PWM للباور سبلاي والإنفرتر', {'val': 5.0}),
         ('6. المتكاملات والشرائح التماثلية', 'مؤقتات وشرائح PWM', 'SG3525', 'NE555', 'متحكم PWM عالي التردد SG3525', {'val': 5.0}),
         ('6. المتكاملات والشرائح التماثلية', 'شرائح قيادة المحركات والعزل', 'PC817', 'OPTO', 'فوتوكبلر عزل ضوئي Optocoupler', {}),
@@ -180,8 +180,8 @@ def build_full_proteus_catalog():
         ('7. الدوائر الرقمية والـ MCU', 'شاشات ومفاتيح منطقية', 'LCD-20x4', 'LCD16', 'شاشة كريستال سائل LCD 20x4', {}),
         ('7. الدوائر الرقمية والـ MCU', 'متحكمات دقيقة Microcontrollers', 'ARDUINO-UNO-R3', 'MCU', 'متحكم Arduino Uno (ATmega328P) مبرمج', {'code': 'void setup() {\n  pinMode(9, OUTPUT);\n}\nvoid loop() {\n  float v = analogRead(A0) * (5.0 / 1023.0);\n  lcd.print(v);\n  if (v > 2.5) { digitalWrite(9, HIGH); } else { digitalWrite(9, LOW); }\n}'}),
         ('7. الدوائر الرقمية والـ MCU', 'متحكمات دقيقة Microcontrollers', 'ARDUINO-MEGA-2560', 'MCU', 'لوحة Arduino Mega 2560', {'code': 'void setup() {}\nvoid loop() {}'}),
-        ('7. الدوائر الرقمية والـ MCU', 'متحكمات دقيقة Microcontrollers', 'PIC16F877A', 'MCU', 'متحكم Microchip PIC16F877A', {'code': 'void setup() {}\nvoid loop() {}'}),
-        ('7. الدوائر الرقمية والـ MCU', 'متحكمات دقيقة Microcontrollers', 'STM32F103C8', 'MCU', 'متحكم ARM Cortex-M3 BluePill', {'code': 'void setup() {}\nvoid loop() {}'}),
+        ('7. الدوائر الرقمية والـ MCU', 'متحكمات دقيقة Microcontrollers', 'PIC16F877A', 'MCU', 'متحكم Microchip PIC16F877A (mikroC / XC8)', {'code': 'void main() {\n  TRISB = 0;\n  while(1) {\n    PORTB = 1;\n    Delay_ms(5);\n    PORTB = 0;\n    Delay_ms(5);\n  }\n}'}),
+        ('7. الدوائر الرقمية والـ MCU', 'متحكمات دقيقة Microcontrollers', 'STM32F103C8', 'MCU', 'متحكم ARM Cortex-M3 BluePill (STM32 HAL 3.3V)', {'code': 'int main() {\n  while(1) {\n    HAL_GPIO_WritePin(GPIOA, GPIO_PIN_5, GPIO_PIN_SET);\n    HAL_Delay(5);\n    HAL_GPIO_WritePin(GPIOA, GPIO_PIN_5, GPIO_PIN_RESET);\n    HAL_Delay(5);\n  }\n}'}),
         ('7. الدوائر الرقمية والـ MCU', 'متحكمات دقيقة Microcontrollers', 'ESP32-DEVKIT', 'MCU', 'متحكم ESP32 WiFi/BT', {'code': 'void setup() {}\nvoid loop() {}'}),
     ]
     for item in items_7: add_part(*item)
@@ -208,8 +208,8 @@ def build_full_proteus_catalog():
         ('9. أجهزة القياس', 'أجهزة قياس التيار والقدرة والجهد', 'AMMETER-RMS', 'AMMETER', 'أميتر قياس التيار الفعال True-RMS Ammeter', {}),
         ('9. أجهزة القياس', 'أجهزة قياس التيار والقدرة والجهد', 'DC-AMMETER', 'AMMETER', 'أميتر تيار مستمر DC Ammeter', {}),
         ('9. أجهزة القياس', 'أجهزة قياس التيار والقدرة والجهد', 'WATTMETER-PQSPF', 'WATTMETER', 'جهاز قياس القدرة P, Q, S ومعامل القدرة PF', {}),
-        ('9. أجهزة القياس', 'أجهزة قياس التيار والقدرة والجهد', 'DC-VOLTMETER', 'WATTMETER', 'فولتميتر رقمي DC Voltmeter', {}),
-        ('9. أجهزة القياس', 'أجهزة قياس التيار والقدرة والجهد', 'AC-VOLTMETER', 'WATTMETER', 'فولتميتر تيار متردد AC Voltmeter', {}),
+        ('9. أجهزة القياس', 'أجهزة قياس التيار والقدرة والجهد', 'DC-VOLTMETER', 'VMETER', 'فولتميتر رقمي DC Voltmeter', {}),
+        ('9. أجهزة القياس', 'أجهزة قياس التيار والقدرة والجهد', 'AC-VOLTMETER', 'VMETER', 'فولتميتر تيار متردد AC Voltmeter', {}),
     ]
     for item in items_9: add_part(*item)
 
@@ -227,7 +227,7 @@ def build_full_proteus_catalog():
 
         # 2. العناصر الكهربائية
         ('2. العناصر الكهربائية (ثابتة ومتغيرة)', 'ريليهات وكونتاكتورات وأحمال', 'SSR-40DA-RELAY', 'RELAY', 'ريليه الحالة الصلبة Solid State Relay 40A', {'val': 5.0}),
-        ('2. العناصر الكهربائية (ثابتة ومتغيرة)', 'ريليهات وكونتاكتورات وأحمال', 'BUZZER-5V-ACTIVE', 'R', 'جرس إنذار صوتي Buzzer 5V', {'val': 120.0}),
+        ('2. العناصر الكهربائية (ثابتة ومتغيرة)', 'ريليهات وكونتاكتورات وأحمال', 'BUZZER-5V-ACTIVE', 'BUZZER', 'جرس إنذار صوتي حي Active Buzzer 5V', {'val': 120.0}),
         ('2. العناصر الكهربائية (ثابتة ومتغيرة)', 'ريليهات وكونتاكتورات وأحمال', 'SPEAKER-8R-5W', 'R', 'سماعة صوتية 8 أوم 5 وات', {'val': 8.0}),
         ('2. العناصر الكهربائية (ثابتة ومتغيرة)', 'ملفات ومحولات كهربائية', 'CHOKE-TOROID-470uH', 'L', 'ملف حلقي لمنع التداخل Toroid 470uH', {'val': 470e-6}),
 
@@ -255,7 +255,7 @@ def build_full_proteus_catalog():
         # 7. الدوائر الرقمية والـ MCU
         ('7. الدوائر الرقمية والـ MCU', 'شاشات ومفاتيح منطقية', 'OLED-128x64-I2C', 'LCD16', 'شاشة OLED رسومية 128x64 I2C', {}),
         ('7. الدوائر الرقمية والـ MCU', 'شاشات ومفاتيح منطقية', 'KEYPAD-4x4-MATRIX', 'LOGIC_TOGGLE', 'لوحة مفاتيح مصفوفية 16 زر 4x4', {'closed': False}),
-        ('7. الدوائر الرقمية والـ MCU', 'متحكمات دقيقة Microcontrollers', 'AT89C51-8051', 'MCU', 'متحكم Intel 8051 القياسي AT89C51', {'code': 'void setup() {}\nvoid loop() {}'}),
+        ('7. الدوائر الرقمية والـ MCU', 'متحكمات دقيقة Microcontrollers', 'AT89C51-8051', 'MCU', 'متحكم Intel 8051 القياسي AT89C51 (Keil C51)', {'code': 'void main() {\n  while(1) {\n    P1 = 0xFF;\n    delay_ms(5);\n    P1 = 0x00;\n    delay_ms(5);\n  }\n}'}),
         ('7. الدوائر الرقمية والـ MCU', 'متحكمات دقيقة Microcontrollers', 'ESP8266-NODEMCU', 'MCU', 'متحكم WiFi ESP8266 NodeMCU', {'code': 'void setup() {}\nvoid loop() {}'}),
 
         # 8. المحركات والحساسات
@@ -288,6 +288,159 @@ def build_full_proteus_catalog():
     ]
     for item in scr_lecture_items:
         add_part(*item)
+
+
+    # =========================================================================
+    # حزمة Proteus ISIS الكاملة: جميع المحركات + العناصر القياسية + أجهزة القياس + الشرائح
+    # =========================================================================
+    proteus_full_pack = [
+        # --- 8. جميع محركات Proteus ISIS (DC, Brushless, Stepper, Servo, AC Induction, Sync, Universal, Actuators) ---
+        ('8. المحركات والحساسات', 'محركات DC وقيادة', 'MOTOR-DC-5V', 'MOTOR', 'محرك تيار مستمر مصغر DC Motor 5V', {'load': 0}),
+        ('8. المحركات والحساسات', 'محركات DC وقيادة', 'MOTOR-DC-6V', 'MOTOR', 'محرك تيار مستمر DC Motor 6V', {'load': 0}),
+        ('8. المحركات والحساسات', 'محركات DC وقيادة', 'MOTOR-DC-24V', 'MOTOR', 'محرك تيار مستمر صناعي DC Motor 24V', {'load': 0}),
+        ('8. المحركات والحساسات', 'محركات DC وقيادة', 'MOTOR-N20-GEAR', 'MOTOR', 'محرك تروس مصغر N20 Geared DC 6V', {'load': 0}),
+        ('8. المحركات والحساسات', 'محركات DC وقيادة', 'MOTOR-RS550-12V', 'MOTOR', 'محرك عالي السرعة RS550 DC 12V', {'load': 0}),
+        ('8. المحركات والحساسات', 'محركات DC وقيادة', 'MOTOR-PMDC-48V', 'MOTOR', 'محرك مغناطيس دائم PMDC 48V', {'load': 0}),
+        ('8. المحركات والحساسات', 'محركات DC وقيادة', 'MOTOR-SHUNT-24V', 'MOTOR', 'محرك تيار مستمر توازي DC Shunt Motor 24V', {'load': 0}),
+        ('8. المحركات والحساسات', 'محركات DC وقيادة', 'MOTOR-SERIES-24V', 'MOTOR', 'محرك تيار مستمر توالي DC Series Motor 24V (عزم بدء عالي)', {'load': 0}),
+        ('8. المحركات والحساسات', 'محركات DC وقيادة', 'MOTOR-COMPOUND-24V', 'MOTOR', 'محرك مركّب DC Compound Motor 24V', {'load': 0}),
+        ('8. المحركات والحساسات', 'محركات DC وقيادة', 'MOTOR-VIBRATION-3V', 'MOTOR', 'محرك اهتزاز Vibration Coin Motor 3V', {'load': 0}),
+        ('8. المحركات والحساسات', 'محركات DC وقيادة', 'MOTOR-LINEAR-ACTUATOR-12V', 'MOTOR', 'مشغّل خطي كهربائي Linear Actuator 12V', {'load': 0}),
+        ('8. المحركات والحساسات', 'محركات DC وقيادة', 'WATER-PUMP-12V', 'MOTOR', 'مضخة مياه كهربائية DC Water Pump 12V', {'load': 0}),
+        ('8. المحركات والحساسات', 'محركات خطوية وسيرفو (Stepper / Servo)', 'MOTOR-STEPPER-UNIPOLAR-28BYJ48', 'MOTOR', 'محرك خطوي أحادي القطب 28BYJ-48 (5V)', {'load': 0}),
+        ('8. المحركات والحساسات', 'محركات خطوية وسيرفو (Stepper / Servo)', 'MOTOR-STEPPER-BIPOLAR-NEMA17', 'MOTOR', 'محرك خطوي ثنائي القطب NEMA17 (1.8°/step)', {'load': 0}),
+        ('8. المحركات والحساسات', 'محركات خطوية وسيرفو (Stepper / Servo)', 'MOTOR-STEPPER-NEMA23', 'MOTOR', 'محرك خطوي CNC عالي العزم NEMA23', {'load': 0}),
+        ('8. المحركات والحساسات', 'محركات خطوية وسيرفو (Stepper / Servo)', 'MOTOR-STEPPER-NEMA34', 'MOTOR', 'محرك خطوي صناعي NEMA34', {'load': 0}),
+        ('8. المحركات والحساسات', 'محركات خطوية وسيرفو (Stepper / Servo)', 'MOTOR-STEPPER-HYBRID', 'MOTOR', 'محرك خطوي هجين Hybrid Stepper Motor', {'load': 0}),
+        ('8. المحركات والحساسات', 'محركات خطوية وسيرفو (Stepper / Servo)', 'MOTOR-SERVO-SG90', 'MOTOR', 'محرك سيرفو مصغر SG90 Micro Servo (0-180°)', {'load': 0}),
+        ('8. المحركات والحساسات', 'محركات خطوية وسيرفو (Stepper / Servo)', 'MOTOR-SERVO-MG996R', 'MOTOR', 'محرك سيرفو عالي العزم MG996R Metal Gear', {'load': 0}),
+        ('8. المحركات والحساسات', 'محركات خطوية وسيرفو (Stepper / Servo)', 'MOTOR-PWMSERVO', 'MOTOR', 'محرك سيرفو Proteus قياسي MOTOR-PWMSERVO', {'load': 0}),
+        ('8. المحركات والحساسات', 'محركات بدون فرش ومترددة (BLDC / AC)', 'MOTOR-BLDC-12V', 'MOTOR', 'محرك بدون فرش BLDC Motor 12V', {'load': 0}),
+        ('8. المحركات والحساسات', 'محركات بدون فرش ومترددة (BLDC / AC)', 'MOTOR-BLDC-3PH-2200KV', 'MOTOR', 'محرك طائرات BLDC 3-Phase 2200KV', {'load': 0}),
+        ('8. المحركات والحساسات', 'محركات بدون فرش ومترددة (BLDC / AC)', 'MOTOR-PMSM-3PH-48V', 'MOTOR', 'محرك متزامن مغناطيس دائم PMSM 3-Phase 48V', {'load': 0}),
+        ('8. المحركات والحساسات', 'محركات بدون فرش ومترددة (BLDC / AC)', 'MOTOR-AC-1PH-220V', 'MOTOR', 'محرك حثي أحادي الوجه 1-Phase AC Induction 220V', {'load': 0}),
+        ('8. المحركات والحساسات', 'محركات بدون فرش ومترددة (BLDC / AC)', 'MOTOR-AC-CAPACITOR-START', 'MOTOR', 'محرك AC بدء بمكثف Capacitor-Start Motor 220V', {'load': 0}),
+        ('8. المحركات والحساسات', 'محركات بدون فرش ومترددة (BLDC / AC)', 'MOTOR-INDUCTION-3PH-380V', 'MOTOR', 'محرك حثي ثلاثي الأوجه 3-Phase Induction 380V', {'load': 0}),
+        ('8. المحركات والحساسات', 'محركات بدون فرش ومترددة (BLDC / AC)', 'MOTOR-SYNCHRONOUS-3PH', 'MOTOR', 'محرك متزامن ثلاثي الأوجه 3-Phase Synchronous', {'load': 0}),
+        ('8. المحركات والحساسات', 'محركات بدون فرش ومترددة (BLDC / AC)', 'MOTOR-UNIVERSAL-220V', 'MOTOR', 'محرك عام Universal AC/DC Motor 220V (مثقاب/خلاط)', {'load': 0}),
+        ('8. المحركات والحساسات', 'محركات بدون فرش ومترددة (BLDC / AC)', 'MOTOR-FAN-220V', 'MOTOR', 'محرك مروحة متردد AC Fan Motor 220V', {'load': 0}),
+        ('8. المحركات والحساسات', 'محركات بدون فرش ومترددة (BLDC / AC)', 'MOTOR-COMPRESSOR-220V', 'MOTOR', 'محرك ضاغط Compressor Motor 220V', {'load': 0}),
+
+        # --- 1. مصادر ومفاتيح Proteus القياسية ---
+        ('1. المصادر والحماية', 'مصادر DC وبطاريات', 'CELL-1.5V', 'V', 'خلية بطارية 1.5V (CELL)', {'dc': 1.5, 'amp': 0, 'freq': 0, 'wave': 'sine'}),
+        ('1. المصادر والحماية', 'مصادر DC وبطاريات', 'BATTERY-3V-CR2032', 'V', 'بطارية ساعة 3V CR2032', {'dc': 3.0, 'amp': 0, 'freq': 0, 'wave': 'sine'}),
+        ('1. المصادر والحماية', 'مصادر DC وبطاريات', 'BATTERY-12V-CAR', 'V', 'بطارية سيارة 12V Lead-Acid', {'dc': 12.6, 'amp': 0, 'freq': 0, 'wave': 'sine'}),
+        ('1. المصادر والحماية', 'مصادر AC ومولدات نبضات', 'VSINE-12V-50Hz', 'V', 'مصدر جيبي Proteus VSINE 12Vpk 50Hz', {'dc': 0, 'amp': 12, 'freq': 50, 'wave': 'sine'}),
+        ('1. المصادر والحماية', 'مصادر AC ومولدات نبضات', 'VSINE-1V-1kHz', 'V', 'مولد إشارة اختبار AC 1V 1kHz', {'dc': 0, 'amp': 1, 'freq': 1000, 'wave': 'sine'}),
+        ('1. المصادر والحماية', 'مصادر AC ومولدات نبضات', 'VPULSE-5V-10kHz', 'V', 'مولد نبضات PWM 5V 10kHz (VPULSE)', {'dc': 0, 'amp': 5, 'freq': 10000, 'wave': 'pulse', 'duty': 50}),
+        ('1. المصادر والحماية', 'مصادر AC ومولدات نبضات', 'VCLOCK-5V-1kHz', 'V', 'مولد ساعة رقمية DCLOCK 5V 1kHz', {'dc': 0, 'amp': 5, 'freq': 1000, 'wave': 'square', 'duty': 50}),
+        ('1. المصادر والحماية', 'مصادر AC ومولدات نبضات', 'VTRIANGLE-5V-500Hz', 'V', 'مولد موجة مثلثية 5V 500Hz', {'dc': 0, 'amp': 5, 'freq': 500, 'wave': 'triangle'}),
+        ('1. المصادر والحماية', 'مفاتيح وقواطع حماية', 'FUSE-1A', 'FUSE', 'فيوز حماية 1A سريع', {'val': 0.02}),
+        ('1. المصادر والحماية', 'مفاتيح وقواطع حماية', 'FUSE-10A', 'FUSE', 'فيوز قدرة 10A', {'val': 0.008}),
+
+        # --- 2. مقاومات متغيرة 3 أطراف ومحولات ومكثفات Proteus ---
+        ('2. العناصر الكهربائية (ثابتة ومتغيرة)', 'مقاومات متغيرة وحساسة', 'POT-3PIN-1k', 'POT3', 'بوتنشيوميتر 3 أطراف (مقسّم جهد حقيقي) 1kΩ', {'val': '1k', 'pct': 50}),
+        ('2. العناصر الكهربائية (ثابتة ومتغيرة)', 'مقاومات متغيرة وحساسة', 'POT-3PIN-10k', 'POT3', 'بوتنشيوميتر 3 أطراف (مقسّم جهد حقيقي) 10kΩ', {'val': '10k', 'pct': 50}),
+        ('2. العناصر الكهربائية (ثابتة ومتغيرة)', 'مقاومات متغيرة وحساسة', 'POT-3PIN-100k', 'POT3', 'بوتنشيوميتر 3 أطراف (مقسّم جهد حقيقي) 100kΩ', {'val': '100k', 'pct': 50}),
+        ('2. العناصر الكهربائية (ثابتة ومتغيرة)', 'مقاومات متغيرة وحساسة', 'GL5528-LDR', 'LDR', 'مقاومة ضوئية قياسية GL5528 (سلايدر lux)', {'val': '10k', 'lux': 10}),
+        ('2. العناصر الكهربائية (ثابتة ومتغيرة)', 'مقاومات متغيرة وحساسة', 'NTC-100K', 'NTC', 'ثرمستور حراري NTC 100kΩ (سلايدر °C)', {'val': '100k', 'temp': 25}),
+        ('2. العناصر الكهربائية (ثابتة ومتغيرة)', 'ملفات ومحولات كهربائية', 'TRAN-220V-to-9V', 'TRF', 'محول خافض 220V إلى 9V AC', {'val': 0.0409}),
+        ('2. العناصر الكهربائية (ثابتة ومتغيرة)', 'ملفات ومحولات كهربائية', 'TRAN-220V-to-15V', 'TRF', 'محول خافض 220V إلى 15V AC', {'val': 0.0682}),
+        ('2. العناصر الكهربائية (ثابتة ومتغيرة)', 'ملفات ومحولات كهربائية', 'TRAN-1:1-ISOLATION', 'TRF', 'محول عزل 1:1 Isolation Transformer', {'val': 1.0}),
+        ('2. العناصر الكهربائية (ثابتة ومتغيرة)', 'ريليهات وكونتاكتورات وأحمال', 'LAMP-6V-3W', 'R', 'مصباح اختبار 6V 3W (12Ω)', {'val': 12.0}),
+
+        # --- 3. دايودات إضافية بموديلات SPICE حقيقية ---
+        ('3. الدايودات والزينر والليد', 'دايودات تقويم وشوتكي', '1N34A', 'D', 'دايود جرمانيوم 1N34A (Vf≈0.3V كاشف راديو)', {}),
+        ('3. الدايودات والزينر والليد', 'دايودات تقويم وشوتكي', 'MBR1645', 'D', 'دايود شوتكي قدرة 45V 16A (باور سبلاي)', {}),
+        ('3. الدايودات والزينر والليد', 'دايودات تقويم وشوتكي', 'MBR20100', 'D', 'دايود شوتكي قدرة 100V 20A', {}),
+        ('3. الدايودات والزينر والليد', 'دايودات تقويم وشوتكي', 'HER108', 'D', 'دايود فائق الكفاءة High-Efficiency 1000V', {}),
+        ('3. الدايودات والزينر والليد', 'دايودات تقويم وشوتكي', 'MUR460', 'D', 'دايود استرداد فائق السرعة 600V 4A', {}),
+        ('3. الدايودات والزينر والليد', 'دايودات تقويم وشوتكي', 'BAT54', 'D', 'دايود شوتكي إشارة 30V SMD', {}),
+        ('3. الدايودات والزينر والليد', 'دايودات زينر Zener', '1N4728A', 'Z', 'دايود زينر 3.3V 1W', {'val': 3.3}),
+        ('3. الدايودات والزينر والليد', 'دايودات زينر Zener', '1N4732A', 'Z', 'دايود زينر 4.7V 1W', {'val': 4.7}),
+        ('3. الدايودات والزينر والليد', 'دايودات زينر Zener', '1N4739A', 'Z', 'دايود زينر 9.1V 1W', {'val': 9.1}),
+        ('3. الدايودات والزينر والليد', 'دايودات زينر Zener', '1N4749A', 'Z', 'دايود زينر 24V 1W', {'val': 24.0}),
+        ('3. الدايودات والزينر والليد', 'قناطر توحيد Bridge', 'DB107-BRIDGE', 'BRIDGE', 'قنطرة توحيد DIP 1000V 1A (DB107)', {}),
+        ('3. الدايودات والزينر والليد', 'قناطر توحيد Bridge', 'GBU808-BRIDGE', 'BRIDGE', 'قنطرة توحيد قدرة 800V 8A (GBU808)', {}),
+
+        # --- 4. ترانزستورات وموسفت وجي-فت بموديلات حقيقية ---
+        ('4. الترانزستورات وأشباه الموصلات', 'ترانزستور BJT (NPN / PNP)', 'BC337', 'Q', 'ترانزستور NPN 45V 800mA قيادة ريليهات', {'pol': 'NPN'}),
+        ('4. الترانزستورات وأشباه الموصلات', 'ترانزستور BJT (NPN / PNP)', 'BC327', 'Q', 'ترانزستور PNP 45V 800mA', {'pol': 'PNP'}),
+        ('4. الترانزستورات وأشباه الموصلات', 'ترانزستور BJT (NPN / PNP)', '2SC1815', 'Q', 'ترانزستور NPN ياباني شهير (صوتيات)', {'pol': 'NPN'}),
+        ('4. الترانزستورات وأشباه الموصلات', 'ترانزستور BJT (NPN / PNP)', '2SA1015', 'Q', 'ترانزستور PNP مكمل لـ 2SC1815', {'pol': 'PNP'}),
+        ('4. الترانزستورات وأشباه الموصلات', 'ترانزستور BJT (NPN / PNP)', 'TIP41C', 'Q', 'ترانزستور قدرة NPN 100V 6A', {'pol': 'NPN'}),
+        ('4. الترانزستورات وأشباه الموصلات', 'ترانزستور BJT (NPN / PNP)', 'TIP42C', 'Q', 'ترانزستور قدرة PNP 100V 6A', {'pol': 'PNP'}),
+        ('4. الترانزستورات وأشباه الموصلات', 'ترانزستور BJT (NPN / PNP)', 'MJ2955', 'Q', 'ترانزستور قدرة عالي PNP 15A (مكمل 2N3055)', {'pol': 'PNP'}),
+        ('4. الترانزستورات وأشباه الموصلات', 'ترانزستور BJT (NPN / PNP)', '2SA1943', 'Q', 'ترانزستور صوتيات قدرة PNP 230V 15A', {'pol': 'PNP'}),
+        ('4. الترانزستورات وأشباه الموصلات', 'موسفت MOSFET (N-Ch / P-Ch)', 'IRLZ44N', 'M', 'موسفت منطقي Logic-Level N-Ch (يقوده Arduino 5V مباشرة)', {'pol': 'N'}),
+        ('4. الترانزستورات وأشباه الموصلات', 'موسفت MOSFET (N-Ch / P-Ch)', 'IRL540N', 'M', 'موسفت منطقي Logic-Level 100V 36A', {'pol': 'N'}),
+        ('4. الترانزستورات وأشباه الموصلات', 'موسفت MOSFET (N-Ch / P-Ch)', 'IRFP250N', 'M', 'موسفت قدرة 200V 30A إنفرتر وصوتيات', {'pol': 'N'}),
+        ('4. الترانزستورات وأشباه الموصلات', 'موسفت MOSFET (N-Ch / P-Ch)', 'IRFP460', 'M', 'موسفت جهد عالي 500V 20A SMPS', {'pol': 'N'}),
+        ('4. الترانزستورات وأشباه الموصلات', 'موسفت MOSFET (N-Ch / P-Ch)', 'AO3400', 'M', 'موسفت SMD منخفض العتبة 30V 5.8A', {'pol': 'N'}),
+        ('4. الترانزستورات وأشباه الموصلات', 'ترانزستور JFET (N-Ch / P-Ch)', 'J201', 'M', 'ترانزستور JFET قناة N (مكبرات صوت دقيقة)', {'pol': 'N'}),
+        ('4. الترانزستورات وأشباه الموصلات', 'ترانزستور JFET (N-Ch / P-Ch)', 'MPF102', 'M', 'ترانزستور JFET تردد عالي RF', {'pol': 'N'}),
+
+        # --- 6. شرائح تماثلية ومؤقتات ومنظمات إضافية ---
+        ('6. المتكاملات والشرائح التماثلية', 'مؤقتات وشرائح PWM', 'TLC555', 'NE555_8', 'مؤقت CMOS 555 حقيقي 8 أطراف (Rail-to-Rail)', {}),
+        ('6. المتكاملات والشرائح التماثلية', 'مكبرات العمليات ومقارنات', 'TL082', 'OP', 'مكبر عمليات JFET مزدوج TL082', {}),
+        ('6. المتكاملات والشرائح التماثلية', 'مكبرات العمليات ومقارنات', 'NE5532', 'OP', 'مكبر عمليات صوتي فائق الجودة NE5532', {}),
+        ('6. المتكاملات والشرائح التماثلية', 'مكبرات العمليات ومقارنات', 'MCP6002', 'OP', 'مكبر عمليات 5V أحادي التغذية Rail-to-Rail', {'vpos': 4.95, 'vneg': 0.0}),
+        ('6. المتكاملات والشرائح التماثلية', 'مكبرات العمليات ومقارنات', 'LM311', 'COMPARATOR', 'مقارن جهد سريع LM311', {'val': 5.0}),
+        ('6. المتكاملات والشرائح التماثلية', 'منظمات الجهد Regulators', '7905', 'REG', 'منظم جهد سالب -5V 1.5A', {'val': -5.0}),
+        ('6. المتكاملات والشرائح التماثلية', 'منظمات الجهد Regulators', '7912', 'REG', 'منظم جهد سالب -12V 1.5A', {'val': -12.0}),
+        ('6. المتكاملات والشرائح التماثلية', 'شرائح قيادة المحركات والعزل', '4N35', 'OPTO', 'فوتوكبلر قياسي 4N35', {'ctr': 1.0}),
+        ('6. المتكاملات والشرائح التماثلية', 'شرائح قيادة المحركات والعزل', 'MOC3063', 'OPTOTRIAC', 'فوتو-ترياك Zero-Crossing حساس 5mA (MOC3063)', {}),
+
+        # --- 7. دوائر رقمية ومتحكمات Proteus ---
+        ('7. الدوائر الرقمية والـ MCU', 'بوابات منطقية Logic Gates', '74HC02-NOR-GATE', 'NOR', 'بوابة NOR ثنائية المدخل (74HC02)', {}),
+        ('7. الدوائر الرقمية والـ MCU', 'بوابات منطقية Logic Gates', '74HC266-XNOR', 'XNOR', 'بوابة XNOR ثنائية المدخل (74HC266)', {}),
+        ('7. الدوائر الرقمية والـ MCU', 'بوابات منطقية Logic Gates', 'CD4011-NAND', 'NAND', 'بوابة CMOS NAND (CD4011)', {}),
+        ('7. الدوائر الرقمية والـ MCU', 'بوابات منطقية Logic Gates', 'CD4001-NOR', 'NOR', 'بوابة CMOS NOR (CD4001)', {}),
+        ('7. الدوائر الرقمية والـ MCU', 'بوابات منطقية Logic Gates', 'CD4069-NOT', 'NOT', 'عاكس CMOS Inverter (CD4069)', {}),
+        ('7. الدوائر الرقمية والـ MCU', 'بوابات منطقية Logic Gates', 'CD4081-AND', 'AND', 'بوابة CMOS AND (CD4081)', {}),
+        ('7. الدوائر الرقمية والـ MCU', 'قلابات وعدادات Flip-Flops & Counters', 'CD4013-DFF', 'DFF', 'قلاب CMOS D Flip-Flop (CD4013)', {}),
+        ('7. الدوائر الرقمية والـ MCU', 'متحكمات دقيقة Microcontrollers', 'ARDUINO-NANO', 'MCU', 'لوحة Arduino Nano (ATmega328P)', {'code': 'void setup() {\n  pinMode(9, OUTPUT);\n}\nvoid loop() {\n  digitalWrite(9, HIGH);\n  delay(5);\n  digitalWrite(9, LOW);\n  delay(5);\n}'}),
+        ('7. الدوائر الرقمية والـ MCU', 'متحكمات دقيقة Microcontrollers', 'ATMEGA32A', 'MCU', 'متحكم AVR ATmega32A', {'code': 'void setup() {}\nvoid loop() {}'}),
+        ('7. الدوائر الرقمية والـ MCU', 'متحكمات دقيقة Microcontrollers', 'PIC16F84A', 'MCU', 'متحكم Microchip PIC16F84A', {'code': 'void setup() {}\nvoid loop() {}'}),
+        ('7. الدوائر الرقمية والـ MCU', 'متحكمات دقيقة Microcontrollers', 'PIC18F4550', 'MCU', 'متحكم Microchip PIC18F4550 USB', {'code': 'void setup() {}\nvoid loop() {}'}),
+
+
+        # --- 7b. جميع معالجات Proteus VSM الدقيقة (AVR, PIC, dsPIC, 8051, ARM STM32/LPC, ESP, RP2040, MSP430, Z80, 8086, 68000) ---
+        ('7. الدوائر الرقمية والـ MCU', 'متحكمات دقيقة Microcontrollers', 'ATTINY85-AVR', 'MCU', 'متحكم AVR مصغر ATtiny85 (8-Pin Arduino C++)', {'code': 'void setup() {\n  pinMode(0, OUTPUT);\n}\nvoid loop() {\n  digitalWrite(0, HIGH);\n  delay(5);\n  digitalWrite(0, LOW);\n  delay(5);\n}'}),
+        ('7. الدوائر الرقمية والـ MCU', 'متحكمات دقيقة Microcontrollers', 'PIC12F675', 'MCU', 'متحكم Microchip PIC12F675 (mikroC / XC8)', {'code': 'void main() {\n  TRISB = 0;\n  while(1) {\n    PORTB = 1;\n    Delay_ms(5);\n    PORTB = 0;\n    Delay_ms(5);\n  }\n}'}),
+        ('7. الدوائر الرقمية والـ MCU', 'متحكمات دقيقة Microcontrollers', 'PIC16F628A', 'MCU', 'متحكم Microchip PIC16F628A (mikroC / XC8)', {'code': 'void main() {\n  TRISB = 0;\n  while(1) {\n    PORTB = 1;\n    Delay_ms(4);\n    PORTB = 0;\n    Delay_ms(4);\n  }\n}'}),
+        ('7. الدوائر الرقمية والـ MCU', 'متحكمات دقيقة Microcontrollers', 'DSPIC33FJ128', 'MCU', 'معالج إشارات رقمية Microchip dsPIC33FJ (16-Bit DSP)', {'code': 'void main() {\n  PWM1_Set_Duty(128);\n  while(1) {\n    Delay_ms(10);\n  }\n}'}),
+        ('7. الدوائر الرقمية والـ MCU', 'متحكمات دقيقة Microcontrollers', 'AT89S52-8051', 'MCU', 'متحكم Intel 8051/8052 القياسي AT89S52 (Keil C51)', {'code': 'void main() {\n  while(1) {\n    P1 = 0xFF;\n    delay_ms(5);\n    P1 = 0x00;\n    delay_ms(5);\n  }\n}'}),
+        ('7. الدوائر الرقمية والـ MCU', 'متحكمات دقيقة Microcontrollers', 'STM32F407VG', 'MCU', 'معالج ARM Cortex-M4 STM32F407VG (STM32 HAL 3.3V)', {'code': 'int main() {\n  while(1) {\n    HAL_GPIO_WritePin(GPIOA, GPIO_PIN_5, GPIO_PIN_SET);\n    HAL_Delay(5);\n    HAL_GPIO_WritePin(GPIOA, GPIO_PIN_5, GPIO_PIN_RESET);\n    HAL_Delay(5);\n  }\n}'}),
+        ('7. الدوائر الرقمية والـ MCU', 'متحكمات دقيقة Microcontrollers', 'LPC2138-ARM7', 'MCU', 'معالج NXP ARM7TDMI LPC2138 (HAL/C 3.3V)', {'code': 'int main() {\n  while(1) {\n    HAL_GPIO_TogglePin(GPIOA, GPIO_PIN_5);\n    HAL_Delay(5);\n  }\n}'}),
+        ('7. الدوائر الرقمية والـ MCU', 'متحكمات دقيقة Microcontrollers', 'RP2040-PICO', 'MCU', 'متحكم Raspberry Pi Pico RP2040 (MicroPython 3.3V)', {'code': 'import time\nled = Pin(25, Pin.OUT)\nwhile True:\n    led.on()\n    time.sleep_ms(5)\n    led.off()\n    time.sleep_ms(5)'}),
+        ('7. الدوائر الرقمية والـ MCU', 'متحكمات دقيقة Microcontrollers', 'MSP430G2553', 'MCU', 'متحكم Texas Instruments MSP430G2553 منخفض الطاقة', {'code': 'int main() {\n  P1DIR = 1;\n  while(1) {\n    P1OUT = 1;\n    __delay_cycles(5000);\n    P1OUT = 0;\n    __delay_cycles(5000);\n  }\n}'}),
+        ('7. الدوائر الرقمية والـ MCU', 'متحكمات دقيقة Microcontrollers', 'Z80-CPU', 'MCU', 'معالج Zilog Z80 الكلاسيكي (VSM Assembly Engine)', {'code': '; Z80 Square Wave Output\nLOOP:\n  LD A, 1\n  OUT 1, A\n  DELAY 5\n  LD A, 0\n  OUT 1, A\n  DELAY 5\n  JP LOOP'}),
+        ('7. الدوائر الرقمية والـ MCU', 'متحكمات دقيقة Microcontrollers', 'INTEL-8086', 'MCU', 'معالج Intel 8086 16-Bit (VSM Assembly Engine)', {'code': '; Intel 8086 Output Toggle\nSTART:\n  MOV AX, 1\n  OUT 1, AX\n  DELAY 5\n  MOV AX, 0\n  OUT 1, AX\n  DELAY 5\n  JMP START'}),
+        ('7. الدوائر الرقمية والـ MCU', 'متحكمات دقيقة Microcontrollers', 'MOTOROLA-68000', 'MCU', 'معالج Motorola 68000 32-Bit (VSM Assembly Engine)', {'code': '; M68000 Pulse Output\nMAIN:\n  MOV A, 1\n  OUT 1, A\n  DELAY 5\n  MOV A, 0\n  OUT 1, A\n  DELAY 5\n  JMP MAIN'}),
+
+
+        # --- إضافات Proteus المكتملة (Dependent Sources, Crystal, Logic Probe, MUX, Adder, DAC, Active Lamp/Buzzer) ---
+        ('1. المصادر والحماية', 'مصادر محكومة SPICE (Dependent Sources)', 'VCVS-E-x2', 'VCVS', 'مصدر جهد محكوم بالجهد VCVS (SPICE E, Gain=2)', {'gain': 2.0, 'val': 2.0}),
+        ('1. المصادر والحماية', 'مصادر محكومة SPICE (Dependent Sources)', 'VCCS-G-10mS', 'VCCS', 'مصدر تيار محكوم بالجهد VCCS (SPICE G, gm=10mS)', {'gain': 0.01, 'val': 0.01}),
+        ('2. العناصر الكهربائية (ثابتة ومتغيرة)', 'مذبذبات وكريستال (Crystals)', 'CRYSTAL-1MHz', 'CRYSTAL', 'كريستال كوارتز 1MHz (نموذج BVD فيزيائي)', {'val': '1M'}),
+        ('2. العناصر الكهربائية (ثابتة ومتغيرة)', 'مذبذبات وكريستال (Crystals)', 'CRYSTAL-4MHz', 'CRYSTAL', 'كريستال كوارتز 4MHz (PIC/AVR)', {'val': '4M'}),
+        ('2. العناصر الكهربائية (ثابتة ومتغيرة)', 'مذبذبات وكريستال (Crystals)', 'CRYSTAL-16MHz', 'CRYSTAL', 'كريستال كوارتز 16MHz (Arduino UNO)', {'val': '16M'}),
+        ('2. العناصر الكهربائية (ثابتة ومتغيرة)', 'ريليهات وكونتاكتورات وأحمال', 'LAMP-5V-TEST', 'LAMP', 'مصباح اختبار متوهج 5V (LAMP)', {'val': 25.0, 'vnom': 5.0}),
+        ('2. العناصر الكهربائية (ثابتة ومتغيرة)', 'ريليهات وكونتاكتورات وأحمال', 'BUZZER-12V-ALARM', 'BUZZER', 'جرس إنذار صوتي 12V Active Buzzer', {'val': 240.0}),
+        ('7. الدوائر الرقمية والـ MCU', 'شاشات ومفاتيح منطقية', 'LOGICPROBE-BIG', 'LOGIC_PROBE', 'مسبار منطقي حي 0 / 1 (Proteus LOGICPROBE)', {}),
+        ('7. الدوائر الرقمية والـ MCU', 'مضاعفات وجمّاعات ومحولات رقمية', '74HC157-MUX2', 'MUX2', 'مُنتخِب رقمي 2:1 Multiplexer (D0, D1, SEL → Y)', {}),
+        ('7. الدوائر الرقمية والـ MCU', 'مضاعفات وجمّاعات ومحولات رقمية', '74HC283-FULL-ADDER', 'FULL_ADDER', 'جامع كامل 1-Bit Full Adder (A, B, Cin → S, Cout)', {}),
+        ('7. الدوائر الرقمية والـ MCU', 'مضاعفات وجمّاعات ومحولات رقمية', 'DAC-4BIT-R2R', 'DAC4', 'محول رقمي-تماثلي 4-Bit R-2R DAC (Vref=5V)', {'val': 5.0, 'vref': 5.0}),
+
+        # --- 9. أجهزة قياس Proteus الافتراضية الكاملة ---
+        ('9. أجهزة القياس', 'أجهزة قياس التيار والقدرة والجهد', 'OSCILLOSCOPE', 'OSC', 'أوسيلوسكوب رقمي 4 قنوات A/B/C/D (Virtual DSO)', {}),
+        ('9. أجهزة القياس', 'أجهزة قياس التيار والقدرة والجهد', 'VOLTMETER-TRUE-RMS', 'VMETER', 'فولتميتر تفاعلي DC/AC True-RMS', {}),
+        ('9. أجهزة القياس', 'أجهزة قياس التيار والقدرة والجهد', 'AC-AMMETER', 'AMMETER', 'أميتر تيار متردد AC Ammeter True-RMS', {}),
+    ]
+    for item in proteus_full_pack:
+        if item[2].upper() not in models:
+            add_part(*item)
 
     # 10. التوسعة القياسية الضخمة (52,000+ رقم قطعة تجارية مصنفة بالعبوات والعائلات)
     e192_base = [

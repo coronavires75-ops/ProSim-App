@@ -17,7 +17,7 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt pyinstaller pywebview pillow
           python -c "from PIL import Image; Image.open('static/app_icon.png').save('static/app_icon.ico', format='ICO', sizes=[(256,256),(128,128),(64,64),(32,32)])"
-          pyinstaller --noconfirm --clean --windowed --name ProSimUltimate --onefile --icon=static/app_icon.ico --add-data "templates;templates" --add-data "static;static" --hidden-import=sketch_ai --hidden-import=sketch_import --hidden-import=models --hidden-import=spice_export desktop_app.py
+          pyinstaller --noconfirm --clean --windowed --name ProSimUltimate --onefile --icon=static/app_icon.ico --add-data "templates;templates" --add-data "static;static" --hidden-import=sketch_ai --hidden-import=sketch_import --hidden-import=models --hidden-import=spice_export --hidden-import=ngspice_bridge --hidden-import=circuit_doctor --hidden-import=subckt --hidden-import=mcu --hidden-import=parts_db --hidden-import=proteus_engines desktop_app.py
       - uses: actions/upload-artifact@v4
         with:
           name: ProSimUltimate-Windows-EXE
@@ -180,7 +180,7 @@ jobs:
       - name: Package iOS App Bundle
         run: |
           mkdir -p ProSimUltimate-iOS-App
-          cp -r app.py sketch_ai.py solver.py models.py parts_db.py main.py run_local.py templates static manifest.webmanifest service-worker.js requirements.txt Procfile ProSimUltimate-iOS-App/
+          cp -r app.py sketch_ai.py sketch_import.py solver.py models.py parts_db.py spice_export.py ngspice_bridge.py circuit_doctor.py proteus_engines.py subckt.py mcu.py main.py run_local.py templates static manifest.webmanifest service-worker.js requirements.txt Procfile ProSimUltimate-iOS-App/
           zip -r ProSimUltimate-iOS-Bundle.zip ProSimUltimate-iOS-App
       - uses: actions/upload-artifact@v4
         with:

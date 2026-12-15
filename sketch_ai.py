@@ -5,7 +5,7 @@ from sketch_import import sanitize, TERMINALS
 
 MAX_IMAGE_BYTES = 8 * 1024 * 1024
 ALLOWED_MIME = {'image/jpeg', 'image/jpg', 'image/png', 'image/webp'}
-DEFAULT_MODELS = ['gemini-3.8-flash', 'gemini-3.5-flash-lite', 'gemini-2.5-flash']   # gemini-2.0-flash اتقفل يونيو 2026 ، و2.5 متاح للحسابات القديمة بس — يمكن تغييرها بالمتغير GEMINI_MODEL
+DEFAULT_MODELS = ['gemini-2.5-pro', 'gemini-2.5-flash', 'gemini-3.8-flash', 'gemini-3.5-flash-lite']   # تفضيل نماذج الرؤية الأقوى أولاً لتقليل أخطاء الأسلاك — يمكن تغييرها بالمتغير GEMINI_MODEL
 
 class SketchError(Exception):
     def __init__(self, code, msg):
@@ -44,7 +44,8 @@ RULES:
 9. SCR terminals: G, K, A. TRIAC: G, MT1, MT2. Include "alpha" (firing angle in degrees) ONLY if written on the drawing.
 10. Do not output a GND component; just use net "0". Do not output the battery as two parts.
 11. If two crossing wires have a junction dot they are connected; without a dot they are NOT connected.
-12. "confidence" (0..1) per component; be honest. Prefer null/low confidence over guessing."""
+12. "confidence" (0..1) per component; be honest. Prefer null/low confidence over guessing.
+13. COMPLETENESS CHECK BEFORE OUTPUT: Verify EVERY terminal of every 2-pin part (R, C, L, D, V) and 3-pin part (SCR, TRIAC, Q, M, OP) is present in "nets" and shares its net with at least one other terminal (or "0"). Never short both terminals of V to the same net, and double-check SCR (G, K, A) and BJT (B, C, E) pin assignments."""
 
 def _http_json(url, headers, payload, timeout):
     req = urllib.request.Request(url, data=json.dumps(payload).encode('utf-8'), headers=dict(headers, **{'Content-Type': 'application/json'}), method='POST')
@@ -82,7 +83,10 @@ def recognize_gemini(img_bytes, mime, api_key=None, deadline_s=90):
             try:
                 data = _http_json(url, {'x-goog-api-key': key}, payload, timeout=60)      # المفتاح في الـ header لا في الرابط
                 parts = data['candidates'][0]['content']['parts']
-                return _extract_json(''.join(p.get('text', '') for p in parts))
+                parsed = _extract_json(''.join(p.get('text', '') for p in parts))
+                if isinstance(parsed, dict):
+                    parsed['_used_model'] = model
+                return parsed
             except urllib.error.HTTPError as e:
                 if e.code in (400, 401, 403): bad_key += 1; last = SketchError('BAD_KEY', 'المفتاح غير صالح أو غير مفعّل لهذه الخدمة.'); break      # جرّب المفتاح التالي
                 if e.code == 429: last = SketchError('QUOTA', 'تجاوزت حصة الاستخدام لمفتاح Gemini — انتظر قليلاً أو استخدم مفتاحاً آخر.'); continue
@@ -105,6 +109,7 @@ def analyze_sketch_hybrid(img_bytes, mime_type='image/jpeg', api_key=None):
         raw = json.load(open(mock, encoding='utf-8')) if mock else recognize_gemini(img_bytes, 'image/jpeg' if mime == 'image/jpg' else mime, api_key)
         result = sanitize(raw)
         result['source'] = 'mock' if mock else 'gemini'
+        result['model'] = 'mock' if mock else (raw.get('_used_model') if isinstance(raw, dict) else None)
         return result
     except SketchError as e:
         return {'success': False, 'error': e.msg, 'code': e.code}

@@ -6,6 +6,8 @@ import numpy as np
 import math
 import random
 import re
+import ngspice_bridge
+import circuit_doctor
 
 app = Flask(__name__)
 
@@ -113,7 +115,7 @@ PIN_NEED = {'POT3': 3, 'UJT': 3, 'OPTOTRIAC': 4, 'R': 2, 'LDR': 2, 'NTC': 2, 'FU
             'AMMETER': 2, 'POT': 2, 'MOTOR': 2, 'V': 2, 'GATE_FIRING': 2, 'VCC': 1, 'LOGIC_TOGGLE': 1, 'LM35': 1, 'HCSR04': 1, 'LCD16': 1,
             'Q': 3, 'M': 3, 'SCR': 3, 'TRIAC': 3, 'OP': 3, 'PID': 3, 'REG': 3, 'SW_SPDT': 3, 'COMPARATOR': 3, 'AND': 3, 'OR': 3, 'NAND': 3,
             'NOR': 3, 'XOR': 3, 'XNOR': 3, 'NOT': 2, 'BUF': 2, 'SCHMITT': 2, 'TRF': 4, 'BRIDGE': 4, 'WATTMETER': 4, 'NE555': 4, 'OPTO': 4,
-            'RELAY': 4, 'BCD7': 4, 'RELAY_SPDT': 5, 'DFF': 5, 'JKFF': 5, 'COUNTER4': 6, 'NE555_8': 8}
+            'RELAY': 4, 'BCD7': 4, 'VCVS': 4, 'VCCS': 4, 'MUX2': 4, 'LAMP': 2, 'BUZZER': 2, 'CRYSTAL': 2, 'LOGIC_PROBE': 1, 'FULL_ADDER': 5, 'DAC4': 5, 'RELAY_SPDT': 5, 'DFF': 5, 'JKFF': 5, 'COUNTER4': 6, 'NE555_8': 8}
 
 def build_circuit(data, override_pid=None, seed=None):
     num_nodes = int(data['num_nodes'])
@@ -268,15 +270,17 @@ def build_circuit(data, override_pid=None, seed=None):
         elif ctype == 'NE555':
             ckt.add_ne555(pins[0], pins[1], pins[2], pins[3], vcc=val if val > 0 else 5.0)
         elif ctype == 'MOTOR':
-            p_up = part.upper().replace('NEMA', 'STEPPER').replace('PMSM', 'BLDC').replace('PUMP', 'DC')
+            p_up = part.upper().replace('NEMA', 'STEPPER').replace('28BYJ', 'STEPPER').replace('PMSM', 'BLDC').replace('PUMP', 'DC')
             mtype = 'STEPPER' if 'STEPPER' in p_up else (
-                    'BLDC' if 'BLDC' in p_up else (
-                    'INDUCTION' if 'INDUCTION' in p_up else (
+                    'SERVO' if ('SERVO' in p_up or 'SG90' in p_up or 'MG996' in p_up) else (
+                    'BLDC' if ('BLDC' in p_up or 'BRUSHLESS' in p_up) else (
+                    'SYNCHRONOUS' if 'SYNC' in p_up else (
+                    'INDUCTION' if any(k in p_up for k in ('INDUCTION', 'AC-1PH', 'CAPACITOR-START', 'FAN-220', 'COMPRESSOR')) else (
                     'UNIVERSAL' if 'UNIVERSAL' in p_up else (
                     'SERIES' if 'SERIES' in p_up else (
-                    'SHUNT' if 'SHUNT' in p_up else (
-                    'DC-775' if '775' in p_up else (
-                    'N20' if 'N20' in p_up else 'DC')))))))
+                    'SHUNT' if ('SHUNT' in p_up or 'COMPOUND' in p_up) else (
+                    'DC-775' if ('775' in p_up or 'RS550' in p_up) else (
+                    'N20' if any(k in p_up for k in ('N20', 'VIBR', 'LINEAR')) else 'DC')))))))))
             load_t = parse_eng_val(comp.get('load', 0.0))
             ckt.add_motor(pins[0], pins[1], motor_type=mtype, load_torque=load_t, id_tag=comp['id'], part=part)
         elif ctype == 'BCD7':
@@ -331,7 +335,7 @@ def build_circuit(data, override_pid=None, seed=None):
         elif ctype in ['AND', 'OR', 'NOT', 'NAND', 'NOR', 'XOR', 'XNOR', 'BUF']:
             ckt.add_element({'type': ctype, 'pins': list(pins)})
         elif ctype == 'MCU':
-            ckt.add_mcu(pins[0], pins[1], code=comp.get('code', ''), pwm_freq=val if val > 0 else 490.0, threshold=parse_eng_val(comp.get('th', 2.5)))
+            ckt.add_mcu(pins[0], pins[1], code=comp.get('code', ''), pwm_freq=val if val > 0 else 490.0, threshold=parse_eng_val(comp.get('th', 2.5)), part=part)
         elif ctype == 'UJT':
             # أطراف الواجهة: [E (يسار), B2 (فوق), B1 (تحت)] — PUT: [G (يسار), A (فوق), K (تحت)]
             pu = str(part).upper()
@@ -345,7 +349,29 @@ def build_circuit(data, override_pid=None, seed=None):
             ift = {1: 15e-3, 2: 10e-3, 3: 5e-3}.get(int(m_.group(2)) if m_ else 1, 15e-3)
             ckt.add_element({'type': 'OPTOTRIAC', 'pins': list(pins[:4]), 'part': part, 'id': comp['id'], 'ift': ift, 'ih': 1e-4,
                              'zc': bool(m_ and m_.group(1) in ('4', '6', '8'))})
-        elif ctype in ('GND', 'VMETER', 'PROBE', 'OSC'):
+        elif ctype == 'VCVS':
+            ckt.add_element({'type': 'VCVS', 'pins': list(pins[:4]), 'gain': parse_eng_val(comp.get('gain', val if val != 0 else 2.0)), 'id': comp['id']})
+        elif ctype == 'VCCS':
+            ckt.add_element({'type': 'VCCS', 'pins': list(pins[:4]), 'gain': parse_eng_val(comp.get('gain', val if val != 0 else 0.01)), 'id': comp['id']})
+        elif ctype == 'LAMP':
+            r_l = val if val > 0 else 14.4
+            ckt.add_element({'type': 'LAMP', 'pins': [pins[0], pins[1]], 'val': r_l, 'vnom': parse_eng_val(comp.get('vnom', 12.0)) or 12.0, 'id': comp['id'], 'part': part})
+        elif ctype == 'BUZZER':
+            ckt.add_element({'type': 'BUZZER', 'pins': [pins[0], pins[1]], 'val': val if val > 0 else 120.0, 'id': comp['id'], 'part': part})
+        elif ctype == 'CRYSTAL':
+            f0 = max(1e3, val if val > 0 else 1e6)
+            cm = parse_eng_val(comp.get('cm', 20e-15)) or 20e-15
+            lm = 1.0 / (((2.0 * math.pi * f0) ** 2) * cm)
+            rm = parse_eng_val(comp.get('rm', 25.0)) or 25.0
+            c0 = parse_eng_val(comp.get('c0', 5e-12)) or 5e-12
+            n_a, n_b = newnode(), newnode()
+            ckt.add_resistor(pins[0], n_a, rm)
+            ckt.add_inductor(n_a, n_b, lm)
+            ckt.add_capacitor(n_b, pins[1], cm)
+            ckt.add_capacitor(pins[0], pins[1], c0)
+        elif ctype in ('MUX2', 'FULL_ADDER', 'DAC4'):
+            ckt.add_element({'type': ctype, 'pins': list(pins), 'val': val if val > 0 else 5.0, 'vref': parse_eng_val(comp.get('vref', val if val > 0 else 5.0)) or 5.0, 'id': comp['id'], 'part': part})
+        elif ctype in ('GND', 'VMETER', 'PROBE', 'OSC', 'LOGIC_PROBE'):
             pass   # أجهزة قياس فقط: تقرأ جهد العقد ولا تؤثر على الدائرة
         else:
             ckt.model_notes.append({'id': comp.get('id'), 'part': part, 'type': ctype, 'source': 'unsupported', 'ignored': [],
@@ -404,12 +430,27 @@ def simulate():
         if not isinstance(data, dict) or not isinstance(data.get('components'), list):
             return jsonify({'status': 'error', 'message': 'طلب غير صالح: لازم JSON فيه components'}), 400
         mode = data.get('mode', 'transient')
+        engine_req = str(data.get('engine', 'prosim')).strip().lower()
+        engine_fallback_reason = None
         seed = random.randrange(1 << 30)
+
+        # تشغيل محرك ngspice الحقيقي عند طلبه (أو في وضع auto إذا كان متوفراً ومتوافقاً)
+        if mode in ('transient', 'bode') and engine_req in ('ngspice', 'auto'):
+            if ngspice_bridge.is_available():
+                ng_res = ngspice_bridge.run_ngspice(data, part_models=PART_MODELS)
+                if ng_res.get('status') == 'success':
+                    return jsonify(ng_res)
+                if engine_req == 'ngspice':
+                    engine_fallback_reason = ng_res.get('message') or 'تعذر تشغيل ngspice — تم الرجوع لمحرك ProSim الداخلي.'
+            elif engine_req == 'ngspice':
+                engine_fallback_reason = 'محرك ngspice غير مثبّت (في Termux: pkg install ngspice) — تم التشغيل بمحرك ProSim الداخلي.'
 
         if mode == 'bode':
             ckt = build_circuit(data, seed=seed)
             freqs, mags, phases, poles = ckt.run_ac_bode_and_stability(f_start=1.0, f_stop=1000000.0, points=160)
-            _nn0 = int(data['num_nodes']); return jsonify({'status': 'success', 'mode': 'bode', 'freqs': freqs, 'mags': mags[:_nn0], 'phases': phases[:_nn0], 'poles': poles, 'notes': getattr(ckt, 'ac_notes', [])})
+            _nn0 = int(data['num_nodes']); _bnotes = list(getattr(ckt, 'ac_notes', []))
+            if engine_fallback_reason: _bnotes.insert(0, 'ℹ ' + engine_fallback_reason)
+            return jsonify({'status': 'success', 'mode': 'bode', 'engine': 'prosim', 'engine_fallback_reason': engine_fallback_reason, 'ngspice_available': ngspice_bridge.is_available(), 'freqs': freqs, 'mags': mags[:_nn0], 'phases': phases[:_nn0], 'poles': poles, 'notes': _bnotes})
         elif mode == 'autotune':
             # Real ITAE optimization on the user's actual circuit!
             pid_comp = next((c for c in data.get('components', []) if c['type'] == 'PID'), None)
@@ -437,6 +478,8 @@ def simulate():
             return jsonify({'status': 'success', 'mode': 'autotune', 'kp': best_gains[0], 'ki': best_gains[1], 'kd': best_gains[2], 'itae': round(best_itae, 6)})
         else:
             ckt = build_circuit(data, seed=seed)
+            if engine_req == 'prosim_trap':
+                ckt._force_tr = True
             t_stop = max(parse_eng_val(data.get('t_stop', 0.04)), 1e-5)
             # Determine adaptive dt based on highest source frequency to prevent PWM/AC aliasing
             max_freq = max([parse_eng_val(c.get('freq', 0)) for c in data.get('components', []) if c['type'] == 'V'] + [0.0])
@@ -448,7 +491,7 @@ def simulate():
                 except Exception: pass
             if any(c.get('type') == 'NE555_8' for c in data.get('components', [])):
                 min_steps = max(min_steps, 8000)     # توقيت الـ 555 يتحسب بدقة الخطوة الزمنية
-            _LIN_TYPES = {'R', 'C', 'CELEC', 'L', 'V', 'VCC', 'I', 'POT', 'LDR', 'NTC', 'FUSE', 'AMMETER', 'WATTMETER', 'TRF', 'OP', 'GND', 'VMETER', 'OSC', 'SW', 'PUSH_BTN'}
+            _LIN_TYPES = {'R', 'C', 'CELEC', 'L', 'V', 'VCC', 'I', 'POT', 'LDR', 'NTC', 'FUSE', 'AMMETER', 'WATTMETER', 'TRF', 'OP', 'GND', 'VMETER', 'OSC', 'SW', 'PUSH_BTN', 'VCVS', 'VCCS', 'CRYSTAL', 'BUZZER', 'LOGIC_PROBE'}
             _all_linear = all(c.get('type') in _LIN_TYPES for c in data.get('components', []))
             min_steps = min(min_steps, 24000 if _all_linear else 8000)       # الدوائر الخطية سريعة: سقف أعلى للعينات
             dt = t_stop / min_steps
@@ -472,6 +515,7 @@ def simulate():
             # تحقق ذاتي: أعد الحل بخطوة نصف الحجم وقارن (لو الزمن مسموح) — الفرق الكبير = النتيجة حساسة للخطوة الزمنية
             if data.get('verify', True) and ((converged and elapsed < 1.5) or ((not converged) and _small_nc and elapsed < 10.0)) and min_steps * 2 <= 16000:
                 ckt2 = build_circuit(data, seed=seed)
+                if engine_req == 'prosim_trap': ckt2._force_tr = True
                 r2 = ckt2.run_transient(t_stop=t_stop, dt_base=dt / 2.0)
                 if _acceptable(r2, ckt2) and len(r2[0]) == 2 * (len(times) - 1) + 1:
                     nv2 = r2[1]; scale = 1e-3; err = 0.0; serr = 0.0
@@ -489,7 +533,9 @@ def simulate():
                     diag = dict(getattr(ckt2, 'diag', {}))
                     cur_steps, cur_dt = 2 * min_steps, dt / 2.0
                     while step_err > 1.0 and not phase_sens and cur_steps * 2 <= 32000 and (_time.time() - _t0) < 8.0:
-                        ck3 = build_circuit(data, seed=seed); r3 = ck3.run_transient(t_stop=t_stop, dt_base=cur_dt / 2.0)
+                        ck3 = build_circuit(data, seed=seed)
+                        if engine_req == 'prosim_trap': ck3._force_tr = True
+                        r3 = ck3.run_transient(t_stop=t_stop, dt_base=cur_dt / 2.0)
                         if not (_acceptable(r3, ck3) and len(r3[0]) == 2 * (len(times) - 1) + 1): break
                         a_prev = {k: np.array(node_voltages[k]) for k in node_voltages if k > 0}; err = 0.0; scale = 1e-3
                         for k, a1 in a_prev.items():
@@ -514,12 +560,16 @@ def simulate():
                 if _n.get('warn') and _n.get('source') not in ('unsupported', 'generic'):
                     warnings.append(_n['warn'])        # .MODEL فيه خطأ/لا يناسب القطعة
             _generic = sorted({str(_n['part']) for _n in _notes if _n.get('source') == 'generic'})
-            accuracy = {'converged': bool(converged), 'generic_models': _generic, 'unsupported': [n['part'] for n in _notes if n.get('source') == 'unsupported'], 'verified': step_err is not None, 'step_error_pct': None if step_err is None else round(step_err, 4),
+            if engine_fallback_reason:
+                warnings.append(engine_fallback_reason)
+                explanations = list(explanations) + ['ℹ ' + engine_fallback_reason]
+            accuracy = {'converged': bool(converged), 'engine': 'prosim', 'generic_models': _generic, 'unsupported': [n['part'] for n in _notes if n.get('source') == 'unsupported'], 'verified': step_err is not None, 'step_error_pct': None if step_err is None else round(step_err, 4),
                         'nonconv_steps': diag.get('nonconv_steps', 0), 'soft_nonconv': bool(diag.get('soft_nonconv')), 'partial': partial, 'points_per_cycle': None if ppc is None else round(ppc, 1), 'stat_error_pct': None if stat_err is None else round(stat_err, 4), 'phase_sensitive': bool(phase_sens), 'integrator': diag.get('integrator'), 'warnings': warnings,
                         'model_notes': [n for n in getattr(ckt, 'model_notes', [])]}
 
             return jsonify({
-                'status': 'success', 'mode': mode, 'converged': converged,
+                'status': 'success', 'mode': mode, 'engine': ('prosim_trap' if engine_req == 'prosim_trap' else 'prosim_bdf2'), 'engine_fallback_reason': engine_fallback_reason,
+                'ngspice_available': ngspice_bridge.is_available(), 'converged': converged,
                 'times': times, 'voltages': [node_voltages[k] for k in sorted(k for k in node_voltages if 0 < k <= int(data['num_nodes']))], 'num_steps': len(times) - 1,
                 'leds': led_states, 'powers': power_stats, 'ammeters': ammeter_stats,
                 'motors': motor_stats, 'bcds': bcd_stats, 'lcds': lcd_stats,
@@ -540,6 +590,179 @@ def scan_sketch():
     api_key = (request.headers.get('X-Api-Key') or request.form.get('api_key') or '').strip() or None
     result = analyze_sketch_hybrid(f.read(), mime_type=f.mimetype or 'image/jpeg', api_key=api_key)
     return jsonify(result), (200 if result.get('success') else 422)
+
+@app.route('/api/engine_status', methods=['GET'])
+def api_engine_status():
+    refresh = request.args.get('refresh', '0') == '1'
+    st = ngspice_bridge.ngspice_status(force_refresh=refresh)
+    return jsonify({
+        'status': 'ok',
+        'default_engine': 'prosim',
+        'engines': ['prosim', 'ngspice'],
+        'ngspice': st
+    })
+
+
+@app.route('/api/compare_ngspice', methods=['POST'])
+def api_compare_ngspice():
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict) or not isinstance(data.get('components'), list):
+        return jsonify({'status': 'error', 'message': 'طلب غير صالح: لازم JSON فيه components'}), 400
+    try:
+        st = ngspice_bridge.ngspice_status()
+        compatible, unsupported, net_body = ngspice_bridge.check_spice_compatibility(data, part_models=PART_MODELS)
+        from spice_export import spice_netlist
+        full_cir = spice_netlist(data, PART_MODELS)
+        if not st['available']:
+            return jsonify({
+                'status': 'unavailable',
+                'message': 'محرك ngspice غير مثبّت على هذا الجهاز. ثبّته لتفعيل المقارنة الحية مع SPICE3.',
+                'install_hint': st['install_hint'],
+                'netlist': full_cir
+            })
+        if not compatible:
+            return jsonify({
+                'status': 'unsupported',
+                'message': 'هذه الدائرة تحتوي على عناصر متقدمة خاصة بـ ProSim لا مقابل مباشر لها في التصدير الأساسي لـ ngspice.',
+                'unsupported': unsupported,
+                'netlist': full_cir
+            })
+
+        # تشغيل ProSim أولاً
+        t_stop = max(parse_eng_val(data.get('t_stop', 0.04)), 1e-5)
+        max_freq = max([parse_eng_val(c.get('freq', 0)) for c in data.get('components', []) if c['type'] == 'V'] + [0.0])
+        steps = min(8000, max(2400, int(t_stop * max_freq * 80)))
+        ckt = build_circuit(data, seed=1)
+        r_pro = ckt.run_transient(t_stop=t_stop, dt_base=t_stop / steps)
+        num_nodes = int(data.get('num_nodes', 1))
+        pro_v = [r_pro[1][k] for k in sorted(k for k in r_pro[1] if 0 < k <= num_nodes)]
+
+        # تشغيل ngspice
+        ng_res = ngspice_bridge.run_ngspice(data, part_models=PART_MODELS)
+        if ng_res.get('status') != 'success':
+            return jsonify({'status': 'error', 'message': ng_res.get('message', 'فشل ngspice'), 'netlist': full_cir}), 400
+
+        cmp_report = ngspice_bridge.compare_waveforms(r_pro[0], pro_v, ng_res['times'], ng_res['voltages'])
+        return jsonify({
+            'status': 'success',
+            'ngspice_version': st['version'],
+            'comparison': cmp_report,
+            'netlist': full_cir
+        })
+    except Exception as e:
+        return jsonify({'status': 'error', 'message': f'خطأ أثناء المقارنة: {e}'}), 400
+
+
+@app.route('/api/diagnose', methods=['POST'])
+def api_diagnose():
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict) or not isinstance(data.get('components'), list):
+        return jsonify({'status': 'error', 'message': 'طلب غير صالح: لازم JSON فيه components'}), 400
+    try:
+        report = circuit_doctor.diagnose_circuit(data, sim_result=data.get('sim_result'))
+        fmt = (request.args.get('format') or data.get('format') or 'json').lower()
+        if fmt == 'csv':
+            from flask import Response
+            return Response(
+                report['bom_csv'],
+                mimetype='text/csv; charset=utf-8',
+                headers={'Content-Disposition': 'attachment; filename="prosim_bom.csv"'}
+            )
+        return jsonify({'status': 'success', **report})
+    except Exception as e:
+        return jsonify({'status': 'error', 'message': f'فشل فحص الدائرة: {e}'}), 400
+
+@app.route('/api/engines', methods=['GET'])
+def api_engines():
+    import proteus_engines
+    return jsonify({'status': 'ok', **proteus_engines.get_all_engines_status()})
+
+
+@app.route('/api/analysis/dc_sweep', methods=['POST'])
+def api_dc_sweep():
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict) or not isinstance(data.get('components'), list):
+        return jsonify({'status': 'error', 'message': 'طلب غير صالح: لازم JSON فيه components'}), 400
+    try:
+        import proteus_engines
+        return jsonify(proteus_engines.run_dc_sweep(
+            data,
+            source_id=data.get('source_id'),
+            v_start=data.get('v_start', 0.0),
+            v_stop=data.get('v_stop', 12.0),
+            points=data.get('points', 41),
+            out_node=data.get('out_node')
+        ))
+    except Exception as e:
+        return jsonify({'status': 'error', 'message': f'فشل المسح المستمر (.DC): {e}'}), 400
+
+
+@app.route('/api/analysis/param_sweep', methods=['POST'])
+def api_param_sweep():
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict) or not isinstance(data.get('components'), list):
+        return jsonify({'status': 'error', 'message': 'طلب غير صالح: لازم JSON فيه components'}), 400
+    try:
+        import proteus_engines
+        return jsonify(proteus_engines.run_param_sweep(
+            data,
+            comp_id=data.get('comp_id'),
+            param=data.get('param', 'val'),
+            start=data.get('start'),
+            stop=data.get('stop'),
+            steps=data.get('steps', 5),
+            out_node=data.get('out_node')
+        ))
+    except Exception as e:
+        return jsonify({'status': 'error', 'message': f'فشل مسح القيم (.STEP): {e}'}), 400
+
+
+@app.route('/api/analysis/monte_carlo', methods=['POST'])
+def api_monte_carlo():
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict) or not isinstance(data.get('components'), list):
+        return jsonify({'status': 'error', 'message': 'طلب غير صالح: لازم JSON فيه components'}), 400
+    try:
+        import proteus_engines
+        return jsonify(proteus_engines.run_monte_carlo(
+            data,
+            runs=data.get('runs', 10),
+            tol_pct=data.get('tol_pct', 5.0),
+            out_node=data.get('out_node'),
+            seed=data.get('seed', 42)
+        ))
+    except Exception as e:
+        return jsonify({'status': 'error', 'message': f'فشل تحليل مونت كارلو (.MC): {e}'}), 400
+
+
+@app.route('/api/analysis/fourier', methods=['POST'])
+def api_fourier():
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict) or not isinstance(data.get('components'), list):
+        return jsonify({'status': 'error', 'message': 'طلب غير صالح: لازم JSON فيه components'}), 400
+    try:
+        import proteus_engines
+        return jsonify(proteus_engines.run_fourier_pq(data, out_node=data.get('out_node')))
+    except Exception as e:
+        return jsonify({'status': 'error', 'message': f'فشل تحليل فورييه (.FOUR): {e}'}), 400
+
+
+@app.route('/api/analysis/stability', methods=['POST'])
+def api_stability():
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict) or not isinstance(data.get('components'), list):
+        return jsonify({'status': 'error', 'message': 'طلب غير صالح: لازم JSON فيه components'}), 400
+    try:
+        import proteus_engines
+        return jsonify(proteus_engines.run_stability_analysis(
+            data,
+            out_node=data.get('out_node'),
+            f_start=data.get('f_start', 1.0),
+            f_stop=data.get('f_stop', 1e6),
+            points=data.get('points', 160)
+        ))
+    except Exception as e:
+        return jsonify({'status': 'error', 'message': f'فشل تحليل الاستقرار (.AC): {e}'}), 400
 
 if __name__ == '__main__':
     print("\n🚀 ProSim Singularity v12.0 SPICE-Accurate Server is running on 127.0.0.1:5000!\n")

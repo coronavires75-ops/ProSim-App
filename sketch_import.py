@@ -203,13 +203,20 @@ def sanitize(raw):
     for c in real: depth.setdefault(c['id'], max(depth.values(), default=0) + 1)
     rows = defaultdict(int)
     for c in sorted(real, key=lambda c: (depth[c['id']], c['id'])):
-        d = depth[c['id']]; c['x'] = 120 + d * 150; c['y'] = 140 + rows[d] * 130; rows[d] += 1
-    # ---- رموز GND: واحد لكل طرف أرضي (قريب منه) ----
+        d = depth[c['id']]
+        c['x'] = 120 + d * 180
+        c['y'] = 140 + rows[d] * 160
+        rows[d] += 1
+        if c['type'] in ('C', 'CELEC', 'R', 'D', 'LED', 'Z') and pin_root.get((c['id'], 1)) == gnd_root and pin_root.get((c['id'], 0)) != gnd_root:
+            c['rot'] = 90
+    # ---- رموز GND: واحد لكل طرف أرضي بمحاذاة نظيفة على شبكة 20px ----
     out_comps = list(real); nid = max([c['id'] for c in comps] + [0]) + 1
     for key, r in sorted(pin_root.items()):
         if r != gnd_root: continue
-        c = by_id[key[0]]; gx, gy = c['x'], c['y'] + 90 + 20 * key[1]
-        out_comps.append({'id': nid, 'type': 'GND', 'part': 'GND', 'name': 'GND', 'rot': 0, 'x': gx + 10 * key[1], 'y': gy})
+        c = by_id[key[0]]
+        gx = int(round((c['x'] + (0 if c.get('rot') == 90 else (40 if key[1] == 1 else (-40 if key[1] == 0 else 20)))) / 20)) * 20
+        gy = int(round((c['y'] + 100) / 20)) * 20
+        out_comps.append({'id': nid, 'type': 'GND', 'part': 'GND', 'name': 'GND', 'rot': 0, 'x': gx, 'y': gy})
         wires.append({'from': {'compId': key[0], 'pinIdx': key[1]}, 'to': {'compId': nid, 'pinIdx': 0}}); nid += 1
     n_err = sum(1 for i in issues if i['level'] == 'error')
     return {'success': True, 'components': out_comps, 'wires': wires, 'issues': issues, 'blocking': n_err > 0,

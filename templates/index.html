@@ -117,6 +117,7 @@
     <button class="btn btn-view" id="viewBtn" onclick="cycleView()">📐 Schematic</button>
     <select id="demoSelect" class="btn" style="max-width:135px;" onchange="loadDemo(this.value)">
       <option value="">📂 أنظمة جاهزة</option>
+      <option value="motor_overload_project">⭐ مشروع تحكم سرعة الماتور + لمبة الأوفرلود</option>
       <option value="psu">1. محول + قنطرة + 7805</option>
       <option value="dimmer">2. تحكم زاوية الإشعال TRIAC</option>
       <option value="pid_motor">3. نظام PID + محرك DC</option>
@@ -491,14 +492,17 @@ function getPins(c) {
   else if (c.type === 'VCC') raw = [{ x: c.x, y: c.y + 20 }];
   else if (['LOGIC_TOGGLE', 'LM35', 'HCSR04'].includes(c.type)) raw = [{ x: c.x + 38, y: c.y }];
   else if (c.type === 'LCD16') raw = [{ x: c.x - 45, y: c.y }];
+  else if (c.type === 'LOGIC_PROBE') raw = [{ x: c.x - 38, y: c.y }];
+  else if (c.type === 'MUX2') raw = [{ x: c.x - 40, y: c.y - 12 }, { x: c.x - 40, y: c.y + 12 }, { x: c.x, y: c.y + 32 }, { x: c.x + 40, y: c.y }];
+  else if (c.type === 'DAC4') raw = [{ x: c.x - 40, y: c.y - 18 }, { x: c.x - 40, y: c.y - 6 }, { x: c.x - 40, y: c.y + 6 }, { x: c.x - 40, y: c.y + 18 }, { x: c.x + 40, y: c.y }];
   else if (c.type === 'REG') raw = [{ x: c.x - 40, y: c.y }, { x: c.x, y: c.y + 30 }, { x: c.x + 40, y: c.y }];
   else if (['OP', 'COMPARATOR', 'PID'].includes(c.type)) raw = [{ x: c.x - 40, y: c.y - 12 }, { x: c.x - 40, y: c.y + 12 }, { x: c.x + 40, y: c.y }];
   else if (c.type === 'POT3') raw = [{ x: c.x - 40, y: c.y }, { x: c.x + 40, y: c.y }, { x: c.x, y: c.y - 30 }];
   else if (c.type === 'SW_SPDT') raw = [{ x: c.x - 40, y: c.y }, { x: c.x + 40, y: c.y - 16 }, { x: c.x + 40, y: c.y + 16 }];
   else if (['Q', 'M', 'SCR', 'TRIAC', 'UJT'].includes(c.type)) raw = [{ x: c.x - 40, y: c.y }, { x: c.x + 20, y: c.y - 35 }, { x: c.x + 20, y: c.y + 35 }];
   else if (['AND', 'OR', 'NAND', 'NOR', 'XOR', 'XNOR'].includes(c.type)) raw = [{ x: c.x - 40, y: c.y - 12 }, { x: c.x - 40, y: c.y + 12 }, { x: c.x + 40, y: c.y }];
-  else if (['TRF', 'BRIDGE', 'WATTMETER', 'NE555', 'OPTO', 'OPTOTRIAC', 'RELAY', 'BCD7'].includes(c.type)) raw = [{ x: c.x - 40, y: c.y - 16 }, { x: c.x - 40, y: c.y + 16 }, { x: c.x + 40, y: c.y - 16 }, { x: c.x + 40, y: c.y + 16 }];
-  else if (['RELAY_SPDT', 'DFF', 'JKFF'].includes(c.type)) raw = [{ x: c.x - 40, y: c.y - 16 }, { x: c.x - 40, y: c.y }, { x: c.x - 40, y: c.y + 16 }, { x: c.x + 40, y: c.y - 14 }, { x: c.x + 40, y: c.y + 14 }];
+  else if (['TRF', 'BRIDGE', 'WATTMETER', 'NE555', 'OPTO', 'OPTOTRIAC', 'RELAY', 'BCD7', 'VCVS', 'VCCS'].includes(c.type)) raw = [{ x: c.x - 40, y: c.y - 16 }, { x: c.x - 40, y: c.y + 16 }, { x: c.x + 40, y: c.y - 16 }, { x: c.x + 40, y: c.y + 16 }];
+  else if (['RELAY_SPDT', 'DFF', 'JKFF', 'FULL_ADDER'].includes(c.type)) raw = [{ x: c.x - 40, y: c.y - 16 }, { x: c.x - 40, y: c.y }, { x: c.x - 40, y: c.y + 16 }, { x: c.x + 40, y: c.y - 14 }, { x: c.x + 40, y: c.y + 14 }];
   else if (c.type === 'COUNTER4') raw = [{ x: c.x - 40, y: c.y - 14 }, { x: c.x - 40, y: c.y + 14 }, { x: c.x + 40, y: c.y - 21 }, { x: c.x + 40, y: c.y - 7 }, { x: c.x + 40, y: c.y + 7 }, { x: c.x + 40, y: c.y + 21 }];
   else if (c.type === 'NE555_8') raw = [{ x: c.x + 40, y: c.y + 30 }, { x: c.x - 40, y: c.y - 30 }, { x: c.x + 40, y: c.y + 10 }, { x: c.x - 40, y: c.y + 30 }, { x: c.x - 40, y: c.y + 10 }, { x: c.x - 40, y: c.y - 10 }, { x: c.x + 40, y: c.y - 10 }, { x: c.x + 40, y: c.y - 30 }];
   else if (c.type === 'OSC') raw = [{ x: c.x - 40, y: c.y - 18 }, { x: c.x - 40, y: c.y - 6 }, { x: c.x - 40, y: c.y + 6 }, { x: c.x - 40, y: c.y + 18 }];
@@ -678,10 +682,21 @@ function selectComponent(c) {
     html = `<div><label>🔥 زاوية الإشعال α: <b id="alpV">${c.alpha}°</b></label>
       <input type="range" min="0" max="175" value="${c.alpha}" oninput="selected.alpha=+this.value; document.getElementById('alpV').innerText=this.value+'°'; runSim(true);"></div>`;
   } else if (c.type === 'MOTOR') {
+    const ld = Number(c.load || 0);
     html = `<div class="prop-grid">
       <div><label>نوع المحرك</label><input type="text" value="${c.part}" readonly></div>
-      <div><label>عزم الحمل Load (N·m)</label><input type="number" step="0.001" value="${c.load||0}" onchange="selected.load=+this.value; runSim(true);"></div>
+      <div><label>عزم الحمل Load: <b id="motLdV">${ld.toFixed(2)} N·m</b></label><input type="range" min="0" max="0.6" step="0.01" value="${ld}" oninput="selected.load=+this.value; document.getElementById('motLdV').innerText=(+this.value).toFixed(2)+' N·m'; runSim(true);"></div>
+    </div>
+    <div style="display:flex;gap:6px;margin-top:6px">
+      <button class="btn btn-run" style="flex:1" onclick="selected.load=0; runSim(false); selectComponent(selected);">✅ حمل طبيعي (0 N·m)</button>
+      <button class="btn btn-danger" style="flex:1" onclick="selected.load=0.35; runSim(false); selectComponent(selected);">🔥 أوفرلود / ضغط (0.35 N·m)</button>
     </div>`;
+  } else if (c.type === 'VCVS' || c.type === 'VCCS') {
+    html = `<div><label>معامل الكسب (${c.type === 'VCVS' ? 'V/V' : 'A/V (S)'})</label>
+      <input type="text" value="${c.gain ?? c.val ?? 2}" onchange="selected.gain=this.value; selected.val=this.value; draw(); runSim(true);"></div>`;
+  } else if (['CRYSTAL', 'LAMP', 'BUZZER', 'DAC4'].includes(c.type)) {
+    const lbl = c.type === 'CRYSTAL' ? 'تردد الكريستال (مثال: 1M, 4M, 16M)' : (c.type === 'DAC4' ? 'جهد المرجع Vref (V)' : 'المقاومة الاسمية (Ω)');
+    html = `<div><label>${lbl}</label><input type="text" value="${c.val}" onchange="selected.val=this.value; draw(); runSim(true);"></div>`;
   } else if (c.type === 'PID') {
     html = `<div class="prop-grid">
       <div><label>Kp</label><input type="number" step="0.1" value="${c.kp}" onchange="selected.kp=+this.value; runSim(true);"></div>
@@ -813,7 +828,8 @@ function drawComponent(c) {
   ctx.fillStyle = ctx.strokeStyle;
   ctx.lineWidth = 2.2;
 
-  if (c.type === 'GND') {
+  if (typeof drawSymbolPro === 'function' && drawSymbolPro(c)) {
+  } else if (c.type === 'GND') {
     ctx.beginPath(); ctx.moveTo(0, -20); ctx.lineTo(0, 0); ctx.moveTo(-14, 0); ctx.lineTo(14, 0); ctx.moveTo(-9, 5); ctx.lineTo(9, 5); ctx.moveTo(-4, 10); ctx.lineTo(4, 10); ctx.stroke();
   } else if (c.type === 'VCC') {
     ctx.beginPath(); ctx.moveTo(0, 20); ctx.lineTo(0, 0); ctx.moveTo(-10, 0); ctx.lineTo(10, 0); ctx.stroke();
@@ -859,10 +875,10 @@ function drawComponent(c) {
   }
   ctx.restore();
 
-  if (!['GND', 'VCC', 'LCD16', 'BCD7'].includes(c.type)) {
+  if (!['GND', 'VCC', 'LCD16', 'BCD7', 'LOGIC_TOGGLE', 'LOGIC_PROBE'].includes(c.type)) {
     ctx.fillStyle = '#cbd5e1'; ctx.font = 'bold 13px sans-serif'; ctx.textAlign = 'center';
     let sub = c.part;
-    if (['R', 'C', 'CELEC', 'L'].includes(c.type)) sub = `${c.val}`;
+    if (['R', 'C', 'CELEC', 'L', 'CRYSTAL'].includes(c.type)) sub = `${c.val}`; if (c.type === 'LAMP' && simData && simData.data && simData.data.powers && simData.data.powers[c.id] !== undefined) sub = `${Number(simData.data.powers[c.id]).toFixed(2)}W`;
     if (c.type === 'V') sub = c.freq > 0 ? `${c.amp}V ${c.freq}Hz` : `${c.dc}V DC`;
     if (c.type === 'MOTOR' && motorStats[c.id]) sub = `${Math.abs(motorStats[c.id].rpm).toFixed(0)} RPM`;
     if (c.type === 'VMETER' && window.meterText) sub = window.meterText(c);
@@ -1180,7 +1196,36 @@ function openReport() {
 function loadDemo(name) {
   if (!name) return;
   components = []; wires = []; probes = []; deselectAll();
-  if (name === 'psu') {
+  if (name === 'motor_overload_project') {
+    tStopVal = 1.2;
+    components = [
+      { id: 1,  type: 'V',     part: 'DC-12V',       x: 100, y: 260, rot: 90,  dc: 12, amp: 0, freq: 0, wave: 'sine' },
+      { id: 2,  type: 'POT3',  part: 'POT-B10K',     x: 240, y: 220, rot: 0,   val: '10k', pct: 85 },
+      { id: 3,  type: 'M',     part: 'IRFZ44N',      x: 400, y: 160, rot: 0,   pol: 'N' },
+      { id: 4,  type: 'MOTOR', part: 'MOTOR-DC-12V', x: 540, y: 260, rot: 90,  load: 0.0 },
+      { id: 5,  type: 'D',     part: '1N4007',       x: 640, y: 260, rot: 270 },
+      { id: 6,  type: 'R',     part: 'R_sense-5W',   x: 540, y: 400, rot: 90,  val: '0.27' },
+      { id: 7,  type: 'R',     part: 'R_base',       x: 680, y: 360, rot: 0,   val: '1k' },
+      { id: 8,  type: 'Q',     part: 'BC547',        x: 800, y: 360, rot: 0,   pol: 'NPN' },
+      { id: 9,  type: 'R',     part: 'R_led',        x: 820, y: 140, rot: 90,  val: '470' },
+      { id: 10, type: 'LED',   part: 'LED-RED',      x: 820, y: 240, rot: 90,  vf: 1.85 },
+      { id: 11, type: 'GND',   part: 'GND',          x: 540, y: 500, rot: 0 }
+    ];
+    nextId = 12;
+    const W = (a, i, b, j) => ({ from: { compId: a, pinIdx: i }, to: { compId: b, pinIdx: j } });
+    wires = [
+      W(1, 0, 3, 1),   W(1, 0, 2, 1),   W(1, 0, 9, 0),
+      W(2, 2, 3, 0),   W(3, 2, 4, 0),
+      W(4, 0, 5, 1),   W(4, 1, 5, 0),
+      W(4, 1, 6, 0),   W(6, 0, 7, 0),   W(7, 1, 8, 0),
+      W(9, 1, 10, 0),  W(10, 1, 8, 1),
+      W(1, 1, 11, 0),  W(2, 0, 11, 0),  W(6, 1, 11, 0),  W(8, 2, 11, 0)
+    ];
+    probes = [
+      { compId: 4, pinIdx: 0, label: 'CH1 (Motor V)', color: '#facc15' },
+      { compId: 6, pinIdx: 0, label: 'CH2 (Overload Sense)', color: '#ef4444' }
+    ];
+  } else if (name === 'psu') {
     tStopVal = 0.04;
     components = [
       { id: 1, type: 'V', part: 'AC-220V', x: 80, y: 160, rot: 0, dc: 0, amp: 311, freq: 50, wave: 'sine' },
@@ -1357,10 +1402,11 @@ function ensureAllPresetsLoaded() {
 setInterval(ensureAllPresetsLoaded, 1000);
 </script>
 <script src="/static/isis_theme.js?v=91"></script>
-<script src="/static/symbols.js?v=91"></script>
+<script src="/static/symbols.js?v=102"></script>
+<script src="/static/schematic_pro.js?v=102"></script>
 <script src="/static/scope.js?v=91"></script>
 <script src="/static/instruments.js?v=91"></script>
-<script src="/static/editor.js?v=92"></script>
+<script src="/static/editor.js?v=96"></script>
 <script src="/static/presets_all.js?v=90"></script>
 <script src="/static/lecture_circuits.js?v=90"></script>
 <script>
@@ -1378,6 +1424,8 @@ setInterval(ensureAllPresetsLoaded, 1000);
 
 
 
-<script src="/static/sketch_ui.js?v=95"></script>
+<script src="/static/sketch_ui.js?v=96"></script>
+<script src="/static/proteus_ultra.js?v=101"></script>
+<script src="/static/vsm_engines.js?v=101"></script>
 </body>
 </html>
