@@ -185,7 +185,7 @@
     localStorage.setItem('prosim_engine', engId);
     const b = $('engineToggleBtn');
     if (b) {
-      b.textContent = engId === 'ngspice' ? '🔬 ngspice' : (engId === 'prosim_trap' ? '📐 Trap' : '⚡ BDF2');
+      b.textContent = engId === 'auto' ? '🤖 تلقائي (الكل)' : (engId === 'ngspice' ? '🔬 ngspice' : (engId === 'prosim_trap' ? '📐 Trap' : '⚡ BDF2'));
       b.classList.toggle('active', engId !== 'prosim_bdf2' && engId !== 'prosim');
     }
     if (typeof setStatus === 'function') {
@@ -211,7 +211,7 @@
       .filter(c => ['R', 'C', 'CELEC', 'L', 'POT', 'POT3', 'SCR', 'TRIAC', 'GATE_FIRING', 'V', 'VCC'].includes(c.type))
       .map(c => `<option value="${c.id}">#${c.id} ${c.part || c.type} (${c.type})</option>`).join('') || '<option value="">لا توجد عناصر</option>';
 
-    const curEng = window.__prosimEngine === 'prosim' ? 'prosim_bdf2' : (window.__prosimEngine || 'prosim_bdf2');
+    const curEng = (!window.__prosimEngine || window.__prosimEngine === 'prosim') ? 'auto' : window.__prosimEngine;
 
     m.innerHTML = `<div class="ultra-modal-card" style="width:min(940px,97vw)">
       <div class="ultra-modal-head">
@@ -232,6 +232,7 @@
           <div style="background:#0b1120;border:1px solid #1e293b;border-radius:10px;padding:10px 12px;margin-bottom:10px">
             <div style="font-weight:700;color:#38bdf8;margin-bottom:6px">اختر محرك الحل الزمني الأساسي (Transient Solver):</div>
             <div style="display:flex;gap:8px;flex-wrap:wrap" id="vsmSolverBtns">
+              <button class="btn ${curEng === 'auto' ? 'active' : ''}" data-eng="auto">🤖 تلقائي (الكل شغال أوتوماتيك)</button>
               <button class="btn ${curEng === 'prosim_bdf2' ? 'active' : ''}" data-eng="prosim_bdf2">⚡ PROSPICE BDF2 (اللاخطي والقوى)</button>
               <button class="btn ${curEng === 'prosim_trap' ? 'active' : ''}" data-eng="prosim_trap">📐 PROSPICE Trapezoidal (الخطي والرنين)</button>
               <button class="btn ${curEng === 'ngspice' ? 'active' : ''}" data-eng="ngspice">🔬 ngspice SPICE3F5 / XSPICE</button>

@@ -115,7 +115,7 @@ PIN_NEED = {'POT3': 3, 'UJT': 3, 'OPTOTRIAC': 4, 'R': 2, 'LDR': 2, 'NTC': 2, 'FU
             'AMMETER': 2, 'POT': 2, 'MOTOR': 2, 'V': 2, 'GATE_FIRING': 2, 'VCC': 1, 'LOGIC_TOGGLE': 1, 'LM35': 1, 'HCSR04': 1, 'LCD16': 1,
             'Q': 3, 'M': 3, 'SCR': 3, 'TRIAC': 3, 'OP': 3, 'PID': 3, 'REG': 3, 'SW_SPDT': 3, 'COMPARATOR': 3, 'AND': 3, 'OR': 3, 'NAND': 3,
             'NOR': 3, 'XOR': 3, 'XNOR': 3, 'NOT': 2, 'BUF': 2, 'SCHMITT': 2, 'TRF': 4, 'BRIDGE': 4, 'WATTMETER': 4, 'NE555': 4, 'OPTO': 4,
-            'RELAY': 4, 'BCD7': 4, 'VCVS': 4, 'VCCS': 4, 'MUX2': 4, 'LAMP': 2, 'BUZZER': 2, 'CRYSTAL': 2, 'LOGIC_PROBE': 1, 'FULL_ADDER': 5, 'DAC4': 5, 'RELAY_SPDT': 5, 'DFF': 5, 'JKFF': 5, 'COUNTER4': 6, 'NE555_8': 8}
+            'RELAY': 4, 'BCD7': 4, 'VCVS': 4, 'VCCS': 4, 'MUX2': 4, 'LAMP': 2, 'BUZZER': 2, 'CRYSTAL': 2, 'LOGIC_PROBE': 1, 'FULL_ADDER': 5, 'DAC4': 5, 'TRF_CT': 5, 'RELAY_SPDT': 5, 'DFF': 5, 'JKFF': 5, 'COUNTER4': 6, 'NE555_8': 8}
 
 def build_circuit(data, override_pid=None, seed=None):
     num_nodes = int(data['num_nodes'])
@@ -252,6 +252,13 @@ def build_circuit(data, override_pid=None, seed=None):
         elif ctype == 'TRF':
             ckt.add_transformer(pins[0], pins[1], pins[2], pins[3], ratio=val if val > 0 else 0.1)
             lm_ = parse_eng_val(comp.get('lm', 10.0))       # محاثة المغنطة على الابتدائي: المحول لا ينقل DC (كان المحول المثالي بينقله)
+            if lm_ > 0: ckt.add_inductor(pins[0], pins[1], lm_)
+        elif ctype == 'TRF_CT':
+            # تاب ترانسفورمر 5 أطراف (Center-Tap Transformer): pins = [P1, P2, S1, CT, S2]
+            ratio_ct = val if val > 0 else 0.0545
+            ckt.add_transformer(pins[0], pins[1], pins[2], pins[3], ratio=ratio_ct)
+            ckt.add_transformer(pins[0], pins[1], pins[3], pins[4], ratio=ratio_ct)
+            lm_ = parse_eng_val(comp.get('lm', 10.0))
             if lm_ > 0: ckt.add_inductor(pins[0], pins[1], lm_)
         elif ctype == 'D':
             mp, note = resolve_model(comp, 'D', part, PART_MODELS.get(part)); ckt.model_notes.append(note)
@@ -430,19 +437,29 @@ def simulate():
         if not isinstance(data, dict) or not isinstance(data.get('components'), list):
             return jsonify({'status': 'error', 'message': 'طلب غير صالح: لازم JSON فيه components'}), 400
         mode = data.get('mode', 'transient')
-        engine_req = str(data.get('engine', 'prosim')).strip().lower()
+        engine_req = str(data.get('engine', 'auto')).strip().lower()
         engine_fallback_reason = None
         seed = random.randrange(1 << 30)
 
-        # تشغيل محرك ngspice الحقيقي عند طلبه (أو في وضع auto إذا كان متوفراً ومتوافقاً)
-        if mode in ('transient', 'bode') and engine_req in ('ngspice', 'auto'):
+        # تشغيل محرك ngspice الحقيقي مباشرةً عند اختياره صراحةً (أما في وضع auto فيتم تشغيل ProSim بكامل أجهزته + تحقق SPICE3 تلقائي في الخلفية)
+        if mode in ('transient', 'bode') and engine_req == 'ngspice':
             if ngspice_bridge.is_available():
                 ng_res = ngspice_bridge.run_ngspice(data, part_models=PART_MODELS)
                 if ng_res.get('status') == 'success':
+                    try:
+                        _doc_ng = circuit_doctor.diagnose_circuit(data, sim_result=ng_res)
+                        ng_res['doctor'] = {
+                            'score': _doc_ng.get('score', 100), 'health': _doc_ng.get('health', 'healthy'),
+                            'errors': _doc_ng.get('counts', {}).get('errors', 0),
+                            'warnings': _doc_ng.get('counts', {}).get('warnings', 0),
+                            'fault_ids': _doc_ng.get('fault_ids', []),
+                            'total_power_w': _doc_ng.get('total_power_w', 0.0)
+                        }
+                    except Exception:
+                        pass
                     return jsonify(ng_res)
-                if engine_req == 'ngspice':
-                    engine_fallback_reason = ng_res.get('message') or 'تعذر تشغيل ngspice — تم الرجوع لمحرك ProSim الداخلي.'
-            elif engine_req == 'ngspice':
+                engine_fallback_reason = ng_res.get('message') or 'تعذر تشغيل ngspice — تم الرجوع لمحرك ProSim الداخلي.'
+            else:
                 engine_fallback_reason = 'محرك ngspice غير مثبّت (في Termux: pkg install ngspice) — تم التشغيل بمحرك ProSim الداخلي.'
 
         if mode == 'bode':
@@ -491,7 +508,7 @@ def simulate():
                 except Exception: pass
             if any(c.get('type') == 'NE555_8' for c in data.get('components', [])):
                 min_steps = max(min_steps, 8000)     # توقيت الـ 555 يتحسب بدقة الخطوة الزمنية
-            _LIN_TYPES = {'R', 'C', 'CELEC', 'L', 'V', 'VCC', 'I', 'POT', 'LDR', 'NTC', 'FUSE', 'AMMETER', 'WATTMETER', 'TRF', 'OP', 'GND', 'VMETER', 'OSC', 'SW', 'PUSH_BTN', 'VCVS', 'VCCS', 'CRYSTAL', 'BUZZER', 'LOGIC_PROBE'}
+            _LIN_TYPES = {'R', 'C', 'CELEC', 'L', 'V', 'VCC', 'I', 'POT', 'LDR', 'NTC', 'FUSE', 'AMMETER', 'WATTMETER', 'TRF', 'TRF_CT', 'OP', 'GND', 'VMETER', 'OSC', 'SW', 'PUSH_BTN', 'VCVS', 'VCCS', 'CRYSTAL', 'BUZZER', 'LOGIC_PROBE'}
             _all_linear = all(c.get('type') in _LIN_TYPES for c in data.get('components', []))
             min_steps = min(min_steps, 24000 if _all_linear else 8000)       # الدوائر الخطية سريعة: سقف أعلى للعينات
             dt = t_stop / min_steps
@@ -567,10 +584,48 @@ def simulate():
                         'nonconv_steps': diag.get('nonconv_steps', 0), 'soft_nonconv': bool(diag.get('soft_nonconv')), 'partial': partial, 'points_per_cycle': None if ppc is None else round(ppc, 1), 'stat_error_pct': None if stat_err is None else round(stat_err, 4), 'phase_sensitive': bool(phase_sens), 'integrator': diag.get('integrator'), 'warnings': warnings,
                         'model_notes': [n for n in getattr(ckt, 'model_notes', [])]}
 
+            _volts_out = [node_voltages[k] for k in sorted(k for k in node_voltages if 0 < k <= int(data['num_nodes']))]
+            # 1) فحص الأعطال الذكي (ERC) وحساب القدرة يعملان تلقائياً مع كل محاكاة بدون ضغط أي زر
+            _doctor_auto = None
+            try:
+                _dr = circuit_doctor.diagnose_circuit(data, sim_result={'leds': led_states, 'powers': power_stats, 'accuracy': accuracy})
+                _doctor_auto = {
+                    'score': _dr.get('score', 100), 'health': _dr.get('health', 'healthy'),
+                    'errors': _dr.get('counts', {}).get('errors', 0),
+                    'warnings': _dr.get('counts', {}).get('warnings', 0),
+                    'fault_ids': _dr.get('fault_ids', []),
+                    'total_power_w': _dr.get('total_power_w', 0.0)
+                }
+            except Exception:
+                pass
+
+            # 2) تحقق تلقائي بمحرّك ngspice SPICE3 في وضع auto عند توفره وتوافق الدائرة (مهلة سريعة 4 ثوانٍ)
+            _spice_verify = None
+            _ng_avail = ngspice_bridge.is_available()
+            if _ng_avail and engine_req == 'auto' and data.get('auto_spice', True) and len(data.get('components', [])) <= 25 and (_time.time() - _t0) < 3.5:
+                try:
+                    _ok_sp, _, _ = ngspice_bridge.check_spice_compatibility(data, part_models=PART_MODELS)
+                    if _ok_sp:
+                        _ng_chk = ngspice_bridge.run_ngspice(data, part_models=PART_MODELS, timeout=4)
+                        if _ng_chk.get('status') == 'success' and _ng_chk.get('voltages'):
+                            _cmp = ngspice_bridge.compare_waveforms(times, _volts_out, _ng_chk['times'], _ng_chk['voltages'])
+                            _spice_verify = {
+                                'verified': True,
+                                'version': ngspice_bridge.ngspice_status().get('version'),
+                                'match_pct': _cmp['match_pct'],
+                                'worst_rms_err_pct': _cmp['worst_rms_err_pct'],
+                                'verdict': _cmp['verdict']
+                            }
+                except Exception:
+                    pass
+
+            _active_eng = 'prosim_trap' if (engine_req == 'prosim_trap' or diag.get('integrator') == 'trapezoidal') else 'prosim_bdf2'
             return jsonify({
-                'status': 'success', 'mode': mode, 'engine': ('prosim_trap' if engine_req == 'prosim_trap' else 'prosim_bdf2'), 'engine_fallback_reason': engine_fallback_reason,
-                'ngspice_available': ngspice_bridge.is_available(), 'converged': converged,
-                'times': times, 'voltages': [node_voltages[k] for k in sorted(k for k in node_voltages if 0 < k <= int(data['num_nodes']))], 'num_steps': len(times) - 1,
+                'status': 'success', 'mode': mode, 'engine': _active_eng, 'engine_mode': engine_req,
+                'engine_fallback_reason': engine_fallback_reason,
+                'ngspice_available': _ng_avail, 'spice_verify': _spice_verify, 'doctor': _doctor_auto,
+                'converged': converged,
+                'times': times, 'voltages': _volts_out, 'num_steps': len(times) - 1,
                 'leds': led_states, 'powers': power_stats, 'ammeters': ammeter_stats,
                 'motors': motor_stats, 'bcds': bcd_stats, 'lcds': lcd_stats,
                 'mcu_logs': mcu_logs, 'bus_frames': bus_frames,
@@ -597,7 +652,7 @@ def api_engine_status():
     st = ngspice_bridge.ngspice_status(force_refresh=refresh)
     return jsonify({
         'status': 'ok',
-        'default_engine': 'prosim',
+        'default_engine': 'auto',
         'engines': ['prosim', 'ngspice'],
         'ngspice': st
     })

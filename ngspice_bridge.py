@@ -143,6 +143,10 @@ def build_ngspice_deck(data, part_models=None, mode='transient', out_path='out.t
         ammeters = [c for c in comps if c.get('type') == 'AMMETER' and len(c.get('pins', [])) >= 2]
         if ammeters:
             vecs += ' ' + ' '.join(f'i(Vam{c["id"]})' for c in ammeters)
+        from solver import ProSpiceBDF2Solver as _S_m
+        dc_motors = [c for c in comps if c.get('type') == 'MOTOR' and len(c.get('pins', [])) >= 2 and _S_m._motor_profile(c)['kind'] not in ('INDUCTION', 'SYNC')]
+        if dc_motors:
+            vecs += ' ' + ' '.join(f'v(m{c["id"]}_w) i(Vm{c["id"]})' for c in dc_motors)
         ctrl = [
             '',
             '.options reltol=1e-4 abstol=1e-12 vntol=1e-7 method=gear',
@@ -328,9 +332,28 @@ def run_ngspice(data, part_models=None, timeout=25):
                 'notes': [f'✅ تحليل AC Bode بواسطة ngspice SPICE3 ({elapsed:.2f}s)']
             }
 
-        expected_vecs = num_nodes + len(ammeters)
+        from solver import ProSpiceBDF2Solver as _S_m
+        dc_motors = [c for c in comps if c.get('type') == 'MOTOR' and len(c.get('pins', [])) >= 2 and _S_m._motor_profile(c)['kind'] not in ('INDUCTION', 'SYNC')]
+        expected_vecs = num_nodes + len(ammeters) + 2 * len(dc_motors)
         times_raw, cols = parse_wrdata_matrix(out_path, expected_vecs=expected_vecs)
-        post = _postprocess_transient(data, times_raw, cols[:num_nodes], cols[num_nodes:])
+        post = _postprocess_transient(data, times_raw, cols[:num_nodes], cols[num_nodes:num_nodes + len(ammeters)])
+        motors_out = {}
+        m_off = num_nodes + len(ammeters)
+        for idx_m, mc in enumerate(dc_motors):
+            if m_off + 2 * idx_m + 1 < len(cols):
+                w_arr = np.maximum(0.0, cols[m_off + 2 * idx_m])
+                i_arr = np.abs(cols[m_off + 2 * idx_m + 1])
+                mp_m = _S_m._motor_profile(mc)
+                rpm_arr = w_arr * 60.0 / (2.0 * math.pi)
+                motors_out[mc['id']] = {
+                    'omega': float(w_arr[-1]),
+                    'angle': 0.0,
+                    'rpm': float(rpm_arr[-1]),
+                    'torque': float(mp_m['kt'] * i_arr[-1]),
+                    'current': float(i_arr[-1]),
+                    'kind': mp_m['kind'],
+                    'history': {'t': times_raw.tolist()[::max(1, len(times_raw)//200)], 'rpm': rpm_arr.tolist()[::max(1, len(rpm_arr)//200)], 'torque': (mp_m['kt']*i_arr).tolist()[::max(1, len(i_arr)//200)], 'current': i_arr.tolist()[::max(1, len(i_arr)//200)]}
+                }
         warnings = []
         if post['aborted']:
             warnings.append(f"توقف ngspice مبكراً عند {post['t_end']*1e3:.2f}ms قبل نهاية زمن المحاكاة.")
@@ -358,7 +381,7 @@ def run_ngspice(data, part_models=None, timeout=25):
             'powers': post['powers'],
             'ammeters': post['ammeters'],
             'ammeters_ac': post['ammeters_ac'],
-            'motors': {},
+            'motors': motors_out,
             'bcds': {},
             'lcds': {},
             'mcu_logs': [],

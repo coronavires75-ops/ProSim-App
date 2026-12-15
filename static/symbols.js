@@ -214,6 +214,17 @@ function drawSymbolPro(c) {
     for (let k = 0; k < 4; k++) { ctx.beginPath(); ctx.arc(-14, -12 + k * 8, 4, -Math.PI / 2, Math.PI / 2); ctx.stroke(); ctx.beginPath(); ctx.arc(14, -12 + k * 8, 4, Math.PI / 2, -Math.PI / 2); ctx.stroke(); }
     L(-3, -18, -3, 18); L(3, -18, 3, 18); return true;
   }
+  if (t === 'TRF_CT') {
+    L(-40, -16, -14, -16); L(-40, 16, -14, 16);
+    for (let k = 0; k < 4; k++) { ctx.beginPath(); ctx.arc(-14, -12 + k * 8, 4, -Math.PI / 2, Math.PI / 2); ctx.stroke(); }
+    L(-3, -22, -3, 22); L(3, -22, 3, 22);
+    L(40, -20, 14, -20); L(40, 0, 14, 0); L(40, 20, 14, 20);
+    for (let k = 0; k < 2; k++) { ctx.beginPath(); ctx.arc(14, -15 + k * 10, 5, Math.PI / 2, -Math.PI / 2); ctx.stroke(); }
+    for (let k = 0; k < 2; k++) { ctx.beginPath(); ctx.arc(14, 5 + k * 10, 5, Math.PI / 2, -Math.PI / 2); ctx.stroke(); }
+    dot(14, 0, 2.5);
+    txt('CT', 29, -4, '#3b82f6', 8); txt('S1', 29, -23, '#94a3b8', 7); txt('S2', 29, 28, '#94a3b8', 7);
+    return true;
+  }
   if (t === 'BRIDGE') {
     ctx.beginPath(); ctx.moveTo(0, -26); ctx.lineTo(26, 0); ctx.lineTo(0, 26); ctx.lineTo(-26, 0); ctx.closePath(); ctx.stroke();
     L(-40, -16, -18, -16); L(-18, -16, -13, -13); L(-40, 16, -18, 16); L(-18, 16, -13, 13); L(40, -16, 18, -16); L(18, -16, 13, -13); L(40, 16, 18, 16); L(18, 16, 13, 13);

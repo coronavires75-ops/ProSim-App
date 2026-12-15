@@ -92,7 +92,7 @@ chk('Logic-level IRLZ44N @ Vgs=5V pulls drain < 0.5V', vd_m < 0.5, f"Vds={vd_m:.
 html = open(os.path.join(ROOT, 'templates/index.html'), encoding='utf-8').read()
 chk('index.html loads proteus_ultra.js', 'proteus_ultra.js' in html)
 sw = open(os.path.join(ROOT, 'service-worker.js'), encoding='utf-8').read()
-chk('service-worker.js caches proteus_ultra.js (v4)', any(v in sw for v in ('prosim-shell-v6', 'prosim-shell-v5', 'prosim-shell-v4')) and 'proteus_ultra.js' in sw)
+chk('service-worker.js caches proteus_ultra.js (v4)', any(v in sw for v in ('prosim-shell-v8', 'prosim-shell-v7', 'prosim-shell-v6', 'prosim-shell-v5', 'prosim-shell-v4')) and 'proteus_ultra.js' in sw)
 yml = open(os.path.join(ROOT, '.github/workflows/build_all.yml'), encoding='utf-8').read()
 chk('build_all.yml bundles ngspice_bridge & circuit_doctor for EXE & iOS',
     '--hidden-import=ngspice_bridge' in yml and '--hidden-import=circuit_doctor' in yml and 'ngspice_bridge.py' in yml and 'circuit_doctor.py' in yml and 'proteus_engines.py' in yml)

@@ -37,7 +37,7 @@
   window.draw = function () {
     _draw();
     try {
-      ctx.save(); ctx.translate(view.x, view.y); ctx.scale(view.scale, view.scale); ctx.lineWidth = 1.6; ctx.setLineDash([6, 4]);
+      const _dprE = window.__dpr || 1; ctx.save(); ctx.setTransform(_dprE, 0, 0, _dprE, 0, 0); ctx.translate(view.x, view.y); ctx.scale(view.scale, view.scale); ctx.lineWidth = 1.6; ctx.setLineDash([6, 4]);
       if (sel.size > 1) { ctx.strokeStyle = '#38bdf8'; sel.forEach(id => { const c = components.find(x => x.id === id); if (c) ctx.strokeRect(c.x - 36, c.y - 34, 72, 68); }); }
       if (selWire >= 0 && wires[selWire]) { const s = segs(wires[selWire]); if (s) { ctx.setLineDash([]); ctx.strokeStyle = '#d946ef'; ctx.lineWidth = 4; ctx.beginPath(); s.forEach((pt, idx) => idx === 0 ? ctx.moveTo(pt.x, pt.y) : ctx.lineTo(pt.x, pt.y)); ctx.stroke(); } }
       if (box) { ctx.setLineDash([4, 3]); ctx.strokeStyle = '#38bdf8'; ctx.fillStyle = 'rgba(56,189,248,.12)'; const x = Math.min(box.x0, box.x1), y = Math.min(box.y0, box.y1), w = Math.abs(box.x1 - box.x0), h = Math.abs(box.y1 - box.y0); ctx.fillRect(x, y, w, h); ctx.strokeRect(x, y, w, h); }

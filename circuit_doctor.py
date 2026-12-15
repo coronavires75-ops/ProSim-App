@@ -16,7 +16,7 @@ _E24 = [1.0, 1.1, 1.2, 1.3, 1.5, 1.6, 1.8, 2.0, 2.2, 2.4, 2.7, 3.0,
 
 _REF_PREFIX = {
     'R': 'R', 'POT': 'RV', 'POT3': 'RV', 'LDR': 'LDR', 'NTC': 'TH', 'FUSE': 'F',
-    'C': 'C', 'CELEC': 'C', 'L': 'L', 'TRF': 'T',
+    'C': 'C', 'CELEC': 'C', 'L': 'L', 'TRF': 'T', 'TRF_CT': 'T',
     'D': 'D', 'Z': 'DZ', 'LED': 'LED', 'BRIDGE': 'BR', 'DIAC': 'D',
     'Q': 'Q', 'M': 'M', 'SCR': 'SCR', 'TRIAC': 'TR', 'UJT': 'Q',
     'V': 'V', 'VCC': 'VCC', 'I': 'I', 'GND': 'GND',
@@ -35,7 +35,7 @@ _PIN_NAMES = {
     'D': ['A', 'K'], 'LED': ['A', 'K'], 'Z': ['A', 'K'], 'V': ['+', '-'], 'VCC': ['+'],
     'Q': ['B', 'C', 'E'], 'M': ['G', 'D', 'S'], 'SCR': ['G', 'K', 'A'], 'TRIAC': ['G', 'MT1', 'MT2'],
     'OP': ['+', '-', 'OUT'], 'COMPARATOR': ['+', '-', 'OUT'], 'REG': ['IN', 'GND/ADJ', 'OUT'],
-    'POT3': ['1', '2', 'Wiper'], 'TRF': ['P1', 'P2', 'S1', 'S2'], 'BRIDGE': ['AC1', 'AC2', 'DC+', 'DC-'],
+    'POT3': ['1', '2', 'Wiper'], 'TRF': ['P1', 'P2', 'S1', 'S2'], 'TRF_CT': ['P1', 'P2', 'S1', 'CT', 'S2'], 'BRIDGE': ['AC1', 'AC2', 'DC+', 'DC-'],
     'NE555_8': ['GND', 'TRIG', 'OUT', 'RST', 'CTRL', 'THR', 'DIS', 'VCC'],
 }
 
@@ -264,7 +264,7 @@ def diagnose_circuit(data, sim_result=None):
         pnames = _PIN_NAMES.get(ctype, [str(i + 1) for i in range(len(pins))])
         if ctype in meter_types:
             continue
-        strict_3pin = ctype in ('Q', 'M', 'SCR', 'TRIAC', 'OP', 'COMPARATOR', 'REG', 'TRF', 'BRIDGE', 'NE555_8')
+        strict_3pin = ctype in ('Q', 'M', 'SCR', 'TRIAC', 'OP', 'COMPARATOR', 'REG', 'TRF', 'TRF_CT', 'BRIDGE', 'NE555_8')
         for pi, nd in enumerate(pins):
             if nd != 0 and len(node_degree[nd]) < 2:
                 pname = pnames[pi] if pi < len(pnames) else f"Pin {pi}"

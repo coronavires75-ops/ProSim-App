@@ -117,7 +117,7 @@
     <button class="btn btn-view" id="viewBtn" onclick="cycleView()">📐 Schematic</button>
     <select id="demoSelect" class="btn" style="max-width:135px;" onchange="loadDemo(this.value)">
       <option value="">📂 أنظمة جاهزة</option>
-      <option value="motor_overload_project">⭐ مشروع تحكم سرعة الماتور + لمبة الأوفرلود</option>
+      <option value="motor_overload_project">⭐ مشروع الماتور (AC + تاب ترانسفورمر + SCR + أوفرلود)</option>
       <option value="psu">1. محول + قنطرة + 7805</option>
       <option value="dimmer">2. تحكم زاوية الإشعال TRIAC</option>
       <option value="pid_motor">3. نظام PID + محرك DC</option>
@@ -272,6 +272,7 @@ const LIBRARY = [
   { cat: '2. المقاومات والمكثفات والملفات', name: 'SUPERCAP (مكثف فائق 1 فاراد)', type: 'CELEC', part: 'SUPERCAP', val: '1' },
   { cat: '2. المقاومات والمكثفات والملفات', name: 'INDUCTOR (ملف حث / خانق)', type: 'L', part: 'INDUCTOR', val: '10m' },
   { cat: '2. المقاومات والمكثفات والملفات', name: 'TRAN-2P2S (محول خافض 220V->12V)', type: 'TRF', part: 'STEP-DOWN', val: 0.055 },
+  { cat: '2. المقاومات والمكثفات والملفات', name: 'TRAN-CT (تاب ترانسفورمر 220V -> 12V-0-12V)', type: 'TRF_CT', part: 'TRAN-CT-12-0-12V', val: 0.0545 },
   { cat: '2. المقاومات والمكثفات والملفات', name: 'TRAN-1:1 (محول عزل 1:1)', type: 'TRF', part: 'ISOLATION', val: 1.0 },
 
   // 3. Diodes, Bridges, Zeners & LEDs (Every Real Part Number)
@@ -438,8 +439,16 @@ function cycleView() {
 }
 
 function resize() {
-  canvas.width = canvas.parentElement.clientWidth;
-  canvas.height = canvas.parentElement.clientHeight;
+  const dpr = window.__dpr = Math.min(3, Math.max(1, window.devicePixelRatio || 1));
+  const w = Math.max(1, canvas.parentElement.clientWidth);
+  const h = Math.max(1, canvas.parentElement.clientHeight);
+  canvas._cssW = w;
+  canvas._cssH = h;
+  canvas.width = Math.round(w * dpr);
+  canvas.height = Math.round(h * dpr);
+  canvas.style.width = w + 'px';
+  canvas.style.height = h + 'px';
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   draw();
 }
 window.addEventListener('resize', resize);
@@ -449,7 +458,7 @@ function screenToWorld(sx, sy) {
 }
 
 function zoomBy(factor) {
-  const cx = canvas.width / 2, cy = canvas.height / 2;
+  const cx = (canvas._cssW || canvas.clientWidth || canvas.width) / 2, cy = (canvas._cssH || canvas.clientHeight || canvas.height) / 2;
   view.x = cx - (cx - view.x) * factor;
   view.y = cy - (cy - view.y) * factor;
   view.scale = Math.max(0.4, Math.min(2.5, view.scale * factor));
@@ -494,6 +503,7 @@ function getPins(c) {
   else if (c.type === 'LCD16') raw = [{ x: c.x - 45, y: c.y }];
   else if (c.type === 'LOGIC_PROBE') raw = [{ x: c.x - 38, y: c.y }];
   else if (c.type === 'MUX2') raw = [{ x: c.x - 40, y: c.y - 12 }, { x: c.x - 40, y: c.y + 12 }, { x: c.x, y: c.y + 32 }, { x: c.x + 40, y: c.y }];
+  else if (c.type === 'TRF_CT') raw = [{ x: c.x - 40, y: c.y - 16 }, { x: c.x - 40, y: c.y + 16 }, { x: c.x + 40, y: c.y - 20 }, { x: c.x + 40, y: c.y }, { x: c.x + 40, y: c.y + 20 }];
   else if (c.type === 'DAC4') raw = [{ x: c.x - 40, y: c.y - 18 }, { x: c.x - 40, y: c.y - 6 }, { x: c.x - 40, y: c.y + 6 }, { x: c.x - 40, y: c.y + 18 }, { x: c.x + 40, y: c.y }];
   else if (c.type === 'REG') raw = [{ x: c.x - 40, y: c.y }, { x: c.x, y: c.y + 30 }, { x: c.x + 40, y: c.y }];
   else if (['OP', 'COMPARATOR', 'PID'].includes(c.type)) raw = [{ x: c.x - 40, y: c.y - 12 }, { x: c.x - 40, y: c.y + 12 }, { x: c.x + 40, y: c.y }];
@@ -621,7 +631,7 @@ function quickAdd(type) {
 
 function addComponentFromLib(item) {
   saveUndo();
-  const center = screenToWorld(canvas.width / 2, canvas.height / 2);
+  const center = screenToWorld((canvas._cssW || canvas.clientWidth || canvas.width) / 2, (canvas._cssH || canvas.clientHeight || canvas.height) / 2);
   const comp = {
     id: nextId++,
     type: item.type,
@@ -712,7 +722,7 @@ function selectComponent(c) {
   } else if (c.type === 'MCU') {
     html = `<div><label>كود المتحكم (Arduino C++ أو Python):</label>
       <textarea rows="4" onchange="selected.code=this.value">${c.code}</textarea></div>`;
-  } else if (c.type === 'TRF') {
+  } else if (c.type === 'TRF' || c.type === 'TRF_CT') {
     html = `<div class="prop-grid"><div><label>نسبة اللفات (ثانوي/ابتدائي)</label><input type="text" value="${c.val}" onchange="selected.val=this.value; runSim(true);"></div>
       <div><label>محاثة المغنطة Lm (H)</label><input type="text" value="${c.lm ?? 10}" onchange="selected.lm=this.value; runSim(true);"></div></div>`;
   } else if (['R', 'C', 'CELEC', 'L', 'Z', 'I', 'VCC'].includes(c.type)) {
@@ -1197,33 +1207,49 @@ function loadDemo(name) {
   if (!name) return;
   components = []; wires = []; probes = []; deselectAll();
   if (name === 'motor_overload_project') {
-    tStopVal = 1.2;
+    tStopVal = 0.8;
+    // الدائرة الكاملة المطابقة لمشروعك:
+    // مصدر متردد 220V 50Hz -> تاب ترانسفورمر 12V-0-12V (TRF_CT) -> دايودين 1N4007 (تقويم موجة كاملة)
+    // -> ثايرستور SCR (BT151) للتحكم في سرعة الماتور -> ماتور DC + دايود حماية 1N4007
+    // -> مقاومة استشعار R_sense-5W (0.30Ω) + فلتر RC -> ترانزستور BC547 + لمبة الأوفرلود الحمراء
+    // • تشغيل طبيعي: الماتور يدور (~725 RPM) واللمبة مطفية (0.00 mA)
+    // • أوفرلود (اضغط الزر العائم): الماتور يتوقف واللمبة تنور فوراً (~17.5 mA)
     components = [
-      { id: 1,  type: 'V',     part: 'DC-12V',       x: 100, y: 260, rot: 90,  dc: 12, amp: 0, freq: 0, wave: 'sine' },
-      { id: 2,  type: 'POT3',  part: 'POT-B10K',     x: 240, y: 220, rot: 0,   val: '10k', pct: 85 },
-      { id: 3,  type: 'M',     part: 'IRFZ44N',      x: 400, y: 160, rot: 0,   pol: 'N' },
-      { id: 4,  type: 'MOTOR', part: 'MOTOR-DC-12V', x: 540, y: 260, rot: 90,  load: 0.0 },
-      { id: 5,  type: 'D',     part: '1N4007',       x: 640, y: 260, rot: 270 },
-      { id: 6,  type: 'R',     part: 'R_sense-5W',   x: 540, y: 400, rot: 90,  val: '0.27' },
-      { id: 7,  type: 'R',     part: 'R_base',       x: 680, y: 360, rot: 0,   val: '1k' },
-      { id: 8,  type: 'Q',     part: 'BC547',        x: 800, y: 360, rot: 0,   pol: 'NPN' },
-      { id: 9,  type: 'R',     part: 'R_led',        x: 820, y: 140, rot: 90,  val: '470' },
-      { id: 10, type: 'LED',   part: 'LED-RED',      x: 820, y: 240, rot: 90,  vf: 1.85 },
-      { id: 11, type: 'GND',   part: 'GND',          x: 540, y: 500, rot: 0 }
+      { id: 1,  type: 'V',      part: 'AC-220V',          x: 60,  y: 220, rot: 90,  dc: 0, amp: 311, freq: 50, wave: 'sine' },
+      { id: 2,  type: 'TRF_CT', part: 'TRAN-CT-12-0-12V', x: 200, y: 220, rot: 0,   val: 0.0545 },
+      { id: 3,  type: 'D',      part: '1N4007',           x: 340, y: 160, rot: 0 },
+      { id: 4,  type: 'D',      part: '1N4007',           x: 340, y: 280, rot: 0 },
+      { id: 5,  type: 'R',      part: 'R_gk',             x: 440, y: 260, rot: 0,   val: '1k' },
+      { id: 6,  type: 'SCR',    part: 'BT151',            x: 520, y: 220, rot: 180, vgt: 0.7, ih: 0.005, alpha: 30 },
+      { id: 7,  type: 'MOTOR',  part: 'MOTOR-DC-12V',     x: 640, y: 260, rot: 90,  load: 0.0 },
+      { id: 8,  type: 'D',      part: '1N4007',           x: 720, y: 260, rot: 270 },
+      { id: 9,  type: 'R',      part: 'R_sense-5W',       x: 640, y: 400, rot: 90,  val: '0.30' },
+      { id: 10, type: 'R',      part: 'R_filt',           x: 760, y: 360, rot: 0,   val: '470' },
+      { id: 11, type: 'CELEC',  part: 'C_filt',           x: 820, y: 420, rot: 90,  val: '100u' },
+      { id: 12, type: 'D',      part: '1N4007',           x: 640, y: 100, rot: 0 },
+      { id: 13, type: 'CELEC',  part: 'C_aux',            x: 760, y: 160, rot: 90,  val: '220u' },
+      { id: 14, type: 'R',      part: 'R_led',            x: 920, y: 160, rot: 90,  val: '680' },
+      { id: 15, type: 'LED',    part: 'LED-RED',          x: 920, y: 260, rot: 90,  vf: 1.85 },
+      { id: 16, type: 'Q',      part: 'BC547',            x: 900, y: 360, rot: 0,   pol: 'NPN' },
+      { id: 17, type: 'GND',    part: 'GND',              x: 520, y: 520, rot: 0 }
     ];
-    nextId = 12;
+    nextId = 18;
     const W = (a, i, b, j) => ({ from: { compId: a, pinIdx: i }, to: { compId: b, pinIdx: j } });
     wires = [
-      W(1, 0, 3, 1),   W(1, 0, 2, 1),   W(1, 0, 9, 0),
-      W(2, 2, 3, 0),   W(3, 2, 4, 0),
-      W(4, 0, 5, 1),   W(4, 1, 5, 0),
-      W(4, 1, 6, 0),   W(6, 0, 7, 0),   W(7, 1, 8, 0),
-      W(9, 1, 10, 0),  W(10, 1, 8, 1),
-      W(1, 1, 11, 0),  W(2, 0, 11, 0),  W(6, 1, 11, 0),  W(8, 2, 11, 0)
+      W(1, 0, 2, 0),   W(1, 1, 2, 1),   W(1, 1, 17, 0),
+      W(2, 2, 3, 0),   W(2, 4, 4, 0),   W(2, 3, 17, 0),
+      W(3, 1, 4, 1),   W(3, 1, 6, 2),
+      W(6, 1, 5, 0),   W(5, 1, 6, 0),
+      W(6, 1, 7, 0),   W(7, 0, 8, 1),
+      W(7, 1, 8, 0),   W(7, 1, 9, 0),   W(9, 1, 17, 0),
+      W(9, 0, 10, 0),  W(10, 1, 11, 0), W(11, 1, 17, 0),
+      W(10, 1, 16, 0), W(16, 2, 17, 0),
+      W(2, 2, 12, 0),  W(12, 1, 13, 0), W(13, 1, 17, 0),
+      W(12, 1, 14, 0), W(14, 1, 15, 0), W(15, 1, 16, 1)
     ];
     probes = [
-      { compId: 4, pinIdx: 0, label: 'CH1 (Motor V)', color: '#facc15' },
-      { compId: 6, pinIdx: 0, label: 'CH2 (Overload Sense)', color: '#ef4444' }
+      { compId: 7, pinIdx: 0, label: 'CH1 (Motor V)', color: '#facc15' },
+      { compId: 10, pinIdx: 1, label: 'CH2 (Overload Sense)', color: '#ef4444' }
     ];
   } else if (name === 'psu') {
     tStopVal = 0.04;
@@ -1401,14 +1427,14 @@ function ensureAllPresetsLoaded() {
 }
 setInterval(ensureAllPresetsLoaded, 1000);
 </script>
-<script src="/static/isis_theme.js?v=91"></script>
-<script src="/static/symbols.js?v=102"></script>
-<script src="/static/schematic_pro.js?v=102"></script>
-<script src="/static/scope.js?v=91"></script>
-<script src="/static/instruments.js?v=91"></script>
-<script src="/static/editor.js?v=96"></script>
-<script src="/static/presets_all.js?v=90"></script>
-<script src="/static/lecture_circuits.js?v=90"></script>
+<script src="/static/isis_theme.js?v=105"></script>
+<script src="/static/symbols.js?v=105"></script>
+<script src="/static/schematic_pro.js?v=105"></script>
+<script src="/static/scope.js?v=105"></script>
+<script src="/static/instruments.js?v=105"></script>
+<script src="/static/editor.js?v=105"></script>
+<script src="/static/presets_all.js?v=105"></script>
+<script src="/static/lecture_circuits.js?v=105"></script>
 <script>
     try {
       if (typeof PRESETS !== 'undefined') window.PRESETS = PRESETS;
@@ -1424,8 +1450,8 @@ setInterval(ensureAllPresetsLoaded, 1000);
 
 
 
-<script src="/static/sketch_ui.js?v=96"></script>
-<script src="/static/proteus_ultra.js?v=101"></script>
-<script src="/static/vsm_engines.js?v=101"></script>
+<script src="/static/sketch_ui.js?v=105"></script>
+<script src="/static/proteus_ultra.js?v=105"></script>
+<script src="/static/vsm_engines.js?v=105"></script>
 </body>
 </html>

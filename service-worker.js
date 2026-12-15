@@ -1,4 +1,4 @@
-const CACHE_NAME = 'prosim-shell-v6';
+const CACHE_NAME = 'prosim-shell-v8';
 const APP_SHELL = ['/', '/manifest.webmanifest', '/static/presets_all.js', '/static/symbols.js', '/static/schematic_pro.js', '/static/isis_theme.js', '/static/scope.js', '/static/instruments.js', '/static/editor.js', '/static/sketch_ui.js', '/static/proteus_ultra.js', '/static/vsm_engines.js', '/static/lecture_circuits.js', '/static/app_icon.png'];
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(CACHE_NAME).then(cache => cache.addAll(APP_SHELL)));

@@ -87,8 +87,10 @@
     const isis = !!window.ISIS_ON;
     const x0 = Math.floor((-view.x / view.scale - 200) / 100) * 100;
     const y0 = Math.floor((-view.y / view.scale - 200) / 100) * 100;
-    const x1 = x0 + Math.ceil((canvas.width / view.scale) / 100) * 100 + 400;
-    const y1 = y0 + Math.ceil((canvas.height / view.scale) / 100) * 100 + 400;
+    const cw = canvas._cssW || canvas.clientWidth || canvas.width;
+    const ch = canvas._cssH || canvas.clientHeight || canvas.height;
+    const x1 = x0 + Math.ceil((cw / view.scale) / 100) * 100 + 400;
+    const y1 = y0 + Math.ceil((ch / view.scale) / 100) * 100 + 400;
 
     ctx.save();
     ctx.strokeStyle = isis ? 'rgba(180, 180, 120, 0.28)' : 'rgba(51, 65, 85, 0.28)';
@@ -119,7 +121,7 @@
 
   function drawPCBMode(net) {
     ctx.fillStyle = '#053b2c';
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.fillRect(0, 0, canvas._cssW || canvas.clientWidth || canvas.width, canvas._cssH || canvas.clientHeight || canvas.height);
     ctx.save();
     ctx.translate(view.x, view.y);
     ctx.scale(view.scale, view.scale);
@@ -156,7 +158,7 @@
   }
 
   function drawBreadboardMode() {
-    ctx.fillStyle = '#1e293b'; ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = '#1e293b'; ctx.fillRect(0, 0, canvas._cssW || canvas.clientWidth || canvas.width, canvas._cssH || canvas.clientHeight || canvas.height);
     ctx.save();
     ctx.translate(view.x, view.y);
     ctx.scale(view.scale, view.scale);
@@ -195,7 +197,16 @@
   }
 
   window.draw = function drawProMaster() {
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    const dpr = window.__dpr || Math.min(3, Math.max(1, window.devicePixelRatio || 1));
+    const cssW = canvas._cssW || canvas.clientWidth || canvas.width;
+    const cssH = canvas._cssH || canvas.clientHeight || canvas.height;
+    if (canvas.width !== Math.round(cssW * dpr) || canvas.height !== Math.round(cssH * dpr)) {
+      canvas.width = Math.round(cssW * dpr);
+      canvas.height = Math.round(cssH * dpr);
+    }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.imageSmoothingEnabled = true;
+    ctx.clearRect(0, 0, cssW, cssH);
     const net = simData ? buildNetlist() : null;
 
     if (viewMode === 'pcb') { drawPCBMode(net); return; }

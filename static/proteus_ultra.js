@@ -19,7 +19,7 @@
   };
 
   /* ---------------- الحالة العامة ---------------- */
-  window.__prosimEngine = localStorage.getItem('prosim_engine') || 'prosim';
+  const _savedEng = localStorage.getItem('prosim_engine'); window.__prosimEngine = (!_savedEng || _savedEng === 'prosim') ? 'auto' : _savedEng;
   window.__prosimAnim = localStorage.getItem('prosim_anim') !== '0';
   window.__faultIds = new Set();
   window.__designators = {};
@@ -69,7 +69,7 @@
       const url = typeof input === 'string' ? input : (input && input.url) || '';
       if (url.endsWith('/simulate') && init && typeof init.body === 'string' && init.body.startsWith('{')) {
         const obj = JSON.parse(init.body);
-        if (!obj.engine) obj.engine = window.__prosimEngine || 'prosim';
+        if (!obj.engine) obj.engine = window.__prosimEngine || 'auto';
         init = Object.assign({}, init, { body: JSON.stringify(obj) });
       }
     } catch (_) { /* keep original request */ }
@@ -267,12 +267,24 @@
   function updateEngineButton() {
     const b = $('engineToggleBtn');
     if (!b) return;
-    const isNg = window.__prosimEngine === 'ngspice';
-    b.textContent = isNg ? '🔬 ngspice' : '⚡ BDF2';
-    b.classList.toggle('active', isNg);
-    b.title = isNg
-      ? ('المحرك النشط: ngspice SPICE3 ' + (ngspiceInfo.available ? '(متاح v' + (ngspiceInfo.version || '') + ')' : '(غير مثبّت — سيعود لـ ProSim تلقائياً)'))
-      : 'المحرك النشط: ProSim BDF2/Trapezoidal — اضغط للتبديل إلى ngspice SPICE3';
+    const eng = window.__prosimEngine || 'auto';
+    if (eng === 'auto') {
+      b.textContent = ngspiceInfo.available ? '🤖 تلقائي (SPICE3+)' : '🤖 تلقائي (الكل)';
+      b.classList.add('active');
+      b.title = 'الوضع الذكي التلقائي: يختار أفضل محرك (BDF2 / Trapezoidal) + فحص ERC تلقائي + تحقق ngspice SPICE3 تلقائياً';
+    } else if (eng === 'ngspice') {
+      b.textContent = '🔬 ngspice';
+      b.classList.add('active');
+      b.title = 'المحرك النشط: ngspice SPICE3 مباشر ' + (ngspiceInfo.available ? '(v' + (ngspiceInfo.version || '') + ')' : '(غير مثبّت)');
+    } else if (eng === 'prosim_trap') {
+      b.textContent = '📐 Trap';
+      b.classList.remove('active');
+      b.title = 'المحرك النشط: PROSPICE Trapezoidal';
+    } else {
+      b.textContent = '⚡ BDF2';
+      b.classList.remove('active');
+      b.title = 'المحرك النشط: PROSPICE BDF2';
+    }
     updateCoordBar();
   }
 
@@ -286,16 +298,18 @@
   }
 
   window.toggleSimEngine = function () {
-    window.__prosimEngine = window.__prosimEngine === 'ngspice' ? 'prosim' : 'ngspice';
+    const order = ['auto', 'ngspice', 'prosim_bdf2', 'prosim_trap'];
+    const cur = order.includes(window.__prosimEngine) ? window.__prosimEngine : 'auto';
+    window.__prosimEngine = order[(order.indexOf(cur) + 1) % order.length];
     localStorage.setItem('prosim_engine', window.__prosimEngine);
     updateEngineButton();
-    if (window.__prosimEngine === 'ngspice' && !ngspiceInfo.available) {
-      if (typeof setStatus === 'function') {
-        setStatus('ℹ ngspice غير مثبّت (في Termux: pkg install ngspice) — سيعمل ProSim تلقائياً', false);
-      }
-    } else if (typeof setStatus === 'function') {
-      setStatus(window.__prosimEngine === 'ngspice' ? '🔬 تم التبديل إلى محرك ngspice الحقيقي (SPICE3)' : '⚡ تم التبديل إلى محرك ProSim BDF2');
-    }
+    const labels = {
+      auto: '🤖 الوضع الذكي التلقائي: كل المحركات تعمل تلقائياً (PROSPICE + ERC + ngspice SPICE3)',
+      ngspice: ngspiceInfo.available ? '🔬 تم التبديل إلى محرك ngspice SPICE3 المباشر' : 'ℹ ngspice غير مثبّت — سيعمل ProSim تلقائياً',
+      prosim_bdf2: '⚡ محرك PROSPICE BDF2 (اللاخطي والقوى)',
+      prosim_trap: '📐 محرك PROSPICE Trapezoidal (الخطي والرنين)'
+    };
+    if (typeof setStatus === 'function') setStatus(labels[window.__prosimEngine] || '');
     if (typeof components !== 'undefined' && components.length && components.some(c => c.type === 'GND') && typeof runSim === 'function') {
       runSim(true);
     }
@@ -360,8 +374,8 @@
     const m = $('doctorModal');
     if (m) m.style.display = 'none';
     if (typeof view !== 'undefined' && typeof canvas !== 'undefined') {
-      view.x = canvas.width / 2 - c.x * view.scale;
-      view.y = canvas.height / 2 - c.y * view.scale;
+      view.x = (canvas._cssW || canvas.clientWidth || canvas.width) / 2 - c.x * view.scale;
+      view.y = (canvas._cssH || canvas.clientHeight || canvas.height) / 2 - c.y * view.scale;
     }
     if (typeof selectComponent === 'function') selectComponent(c);
     if (typeof draw === 'function') draw();
@@ -607,7 +621,7 @@
   function updateCoordBar() {
     const b = $('ultraCoordBar');
     if (!b || typeof view === 'undefined') return;
-    const eng = window.__prosimEngine === 'ngspice' ? 'ngspice SPICE3' : 'ProSim BDF2';
+    const eng = window.__prosimEngine === 'auto' ? (ngspiceInfo.available ? 'AUTO (PROSPICE+SPICE3)' : 'AUTO (PROSPICE)') : (window.__prosimEngine === 'ngspice' ? 'ngspice SPICE3' : (window.__prosimEngine === 'prosim_trap' ? 'PROSPICE Trap' : 'PROSPICE BDF2'));
     b.textContent = `X:${Math.round(lastCoord.x)}  Y:${Math.round(lastCoord.y)} | ${Math.round(view.scale * 100)}% | ${eng}`;
   }
 
@@ -721,7 +735,9 @@
     const hasSim = typeof simData !== 'undefined' && simData && simData.net && simData.data;
     const net = hasSim ? simData.net : null;
 
+    const _dprU = window.__dpr || 1;
     ctx.save();
+    ctx.setTransform(_dprU, 0, 0, _dprU, 0, 0);
     ctx.translate(view.x, view.y);
     ctx.scale(view.scale, view.scale);
 
@@ -1005,7 +1021,37 @@
       const _prevRun = window.runSim;
       window.runSim = async function () {
         const res = await _prevRun.apply(this, arguments);
-        try { renderDevicesPanel(); updateCoordBar(); } catch (_) {}
+        try {
+          renderDevicesPanel();
+          updateCoordBar();
+          const sd = (typeof simData !== 'undefined' && simData && simData.data) ? simData.data : null;
+          if (sd && sd.doctor) {
+            window.__faultIds = new Set(sd.doctor.fault_ids || []);
+            const db = $('doctorBtn');
+            if (db) {
+              if (sd.doctor.errors > 0) {
+                db.textContent = `🩺 ${sd.doctor.errors} خطأ`;
+                db.style.background = '#991b1b'; db.style.borderColor = '#ef4444';
+              } else if (sd.doctor.warnings > 0) {
+                db.textContent = `🩺 ${sd.doctor.warnings} تحذير`;
+                db.style.background = '#92400e'; db.style.borderColor = '#f59e0b';
+              } else {
+                db.textContent = `🩺 سليم ${sd.doctor.score}%`;
+                db.style.background = '#0f766e'; db.style.borderColor = '#14b8a6';
+              }
+            }
+          }
+          const cb = $('spiceCompareBtn');
+          if (cb && sd && sd.spice_verify && sd.spice_verify.verified) {
+            cb.textContent = `⚖️ SPICE ${sd.spice_verify.match_pct}%`;
+            cb.style.background = sd.spice_verify.verdict === 'EXACT' ? '#14532d' : '#1e3a8a';
+            cb.style.borderColor = sd.spice_verify.verdict === 'EXACT' ? '#4ade80' : '#38bdf8';
+          } else if (cb) {
+            cb.textContent = '⚖️ مقارنة SPICE';
+            cb.style.background = ''; cb.style.borderColor = '';
+          }
+          if (typeof draw === 'function') draw();
+        } catch (_) {}
         return res;
       };
       window.runSim.__ultraWrapped = true;
